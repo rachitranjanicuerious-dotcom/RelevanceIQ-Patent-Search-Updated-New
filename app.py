@@ -3307,6 +3307,42 @@ if st.session_state.analysis_started:
         )
 
 # ============================================================
+# EDITABLE RESULTS ON ANALYSIS PAGE
+# ============================================================
+
+if (
+    page == "Analysis"
+    and not st.session_state.analysis_started
+    and st.session_state.results
+):
+
+    render_results_review()
+
+# ============================================================
+# RETRY FAILED PATENTS
+# ============================================================
+
+if (
+    not st.session_state.analysis_started
+    and st.session_state.failed_patents
+):
+
+    if st.button(
+        "Retry Failed Patents",
+        use_container_width=True,
+        key="retry_failed_patents"
+    ):
+
+        st.session_state.analysis_started = True
+
+        st.session_state.credit_exhausted = False
+
+        auto_save_analysis_checkpoint(
+            status="in_progress"
+        )
+
+        st.rerun()
+# ============================================================
 # AI GENERATED RECOMMENDATIONS
 # ============================================================
 
@@ -3450,43 +3486,6 @@ if (
 
             key="download_ai_recommendations"
         )
-
-# ============================================================
-# EDITABLE RESULTS ON ANALYSIS PAGE
-# ============================================================
-
-if (
-    page == "Analysis"
-    and not st.session_state.analysis_started
-    and st.session_state.results
-):
-
-    render_results_review()
-
-# ============================================================
-# RETRY FAILED PATENTS
-# ============================================================
-
-if (
-    not st.session_state.analysis_started
-    and st.session_state.failed_patents
-):
-
-    if st.button(
-        "Retry Failed Patents",
-        use_container_width=True,
-        key="retry_failed_patents"
-    ):
-
-        st.session_state.analysis_started = True
-
-        st.session_state.credit_exhausted = False
-
-        auto_save_analysis_checkpoint(
-            status="in_progress"
-        )
-
-        st.rerun()
 
 # ============================================================
 # FOOTER
