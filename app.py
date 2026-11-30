@@ -1937,33 +1937,33 @@ with col2:
             )
 
 
-# ============================================================
-# FRAMEWORK
-# ============================================================
+# # ============================================================
+# # FRAMEWORK
+# # ============================================================
 
-render_html(
-    ui.section(
-        3,
-        "Relevance Framework",
-        "Define the criteria that will be used to determine "
-        "patent relevance."
-    )
-)
+# render_html(
+#     ui.section(
+#         3,
+#         "Relevance Framework",
+#         "Define the criteria that will be used to determine "
+#         "patent relevance."
+#     )
+# )
 
-relevance_framework = st.text_area(
-    "Relevance Framework",
-    value=st.session_state.relevance_framework,
-    height=220,
-    placeholder=(
-        "Enter the relevance framework used to classify "
-        "patents as H, M+, L or NR..."
-    ),
-    label_visibility="collapsed",
-    key="relevance_framework_input"
-)
+# # relevance_framework = st.text_area(
+#     "Relevance Framework",
+#     value=st.session_state.relevance_framework,
+#     height=220,
+#     placeholder=(
+#         "Enter the relevance framework used to classify "
+#         "patents as H, M+, L or NR..."
+#     ),
+#     label_visibility="collapsed",
+#     key="relevance_framework_input"
+# )
 
 
-# ============================================================
+# ========================================================
 # PROJECT-SPECIFIC FEW-SHOT EXAMPLES
 # ============================================================
 
@@ -2020,13 +2020,13 @@ if run:
 
         st.stop()
 
-    if not relevance_framework.strip():
+    # if not relevance_framework.strip():
 
-        st.warning(
-            "Please provide the relevance framework."
-        )
+    #     st.warning(
+    #         "Please provide the relevance framework."
+    #     )
 
-        st.stop()
+    #     st.stop()
 
     # --------------------------------------------------------
     # LOAD PROJECT-SPECIFIC FEW-SHOT EXAMPLES
@@ -2129,7 +2129,7 @@ if run:
 
     st.session_state.product_description = product_description
 
-    st.session_state.relevance_framework = relevance_framework
+    # st.session_state.relevance_framework = relevance_framework
 
     # Save the uploaded project-specific examples.
     # None means generic examples only.
@@ -2262,10 +2262,8 @@ Product Description:
 
     render_html(
         ui.section(
-            "✓",
             "Review Product Features",
-            "Review and edit the extracted features before "
-            "continuing with patent analysis."
+            "Review and edit the extracted features before continuing with patent analysis."
         )
     )
 
@@ -2325,7 +2323,161 @@ Product Description:
 
     st.stop()
 
+# ============================================================
+# RELEVANCE FRAMEWORK FROM DESCRIPTION
+# ============================================================    
 
+render_html(
+    ui.section(
+        3,
+        "Relevance Framework" ,
+        "Generate an initial framework using AI and edit it to reflect the intended scope of the FTO analysis."
+    )
+)
+
+# Initialize the editable framework
+if "relevance_framework_input" not in st.session_state:
+    st.session_state.relevance_framework_input = (
+        st.session_state.relevance_framework
+    )
+
+# Generate framework button
+generate_framework = st.button(
+    "Generate Relevance Framework",
+    use_container_width = True,
+    key = "generate_framework_button",
+    disabled = not bool(product_description.strip())
+)
+
+
+if generate_framework:
+    with st.spinner("Generating relevance framework....."):
+
+        framework_prompt = f"""
+You are an experienced patent analyst specializing in
+Freedom-to-Operate (FTO) analysis.
+
+Your task is to develop a complete, product-specific
+Relevance Framework based exclusively on the product
+description provided below.
+
+PRODUCT DESCRIPTION:
+{product_description}
+
+OBJECTIVE:
+
+Analyse the supplied product description to understand its
+specific technical scope, including its components, structures,
+mechanisms, operating principles and functions.
+
+Based on this understanding, independently develop criteria
+for classifying patent claims into four relevance categories:
+H, M+, L and NR.
+
+The framework must be tailored to the actual product described.
+Do not generate generic or reusable relevance criteria.
+
+3. RELEVANCE CLASSIFICATION
+
+Define each category specifically in the context of the
+supplied product description.
+
+H - HIGH RELEVANCE:
+Identify the specific types of patent claims that should
+receive an H rating because of their direct and substantial
+technical correspondence with the product.
+
+M+ - MODERATE-TO-HIGH RELEVANCE:
+Identify the specific types of patent claims that should
+receive an M+ rating because they cover meaningful associated
+technologies, components, mechanisms or alternative
+implementations related to the product.
+
+L - LOW RELEVANCE:
+Identify the specific types of patent claims that should
+receive an L rating because they have a limited but
+technically meaningful relationship with the product.
+
+NR - NOT RELEVANT:
+Identify the specific types of patent claims that should
+receive an NR rating because they do not have a meaningful
+technical relationship with the product.
+
+IMPORTANT INSTRUCTIONS:
+
+- Derive every criterion from the supplied product description.
+- Identify the actual technical components, structures,
+  mechanisms and functions described in the product.
+- Make the H, M+, L and NR definitions product-specific.
+- Consider alternative implementations only when they
+  perform functions technically related to the product.
+- Do not introduce technologies, components, functions
+  or applications that are not supported by the description.
+- Do not use generic criteria that could apply unchanged
+  to any unrelated product.
+- Do not classify or evaluate individual patents.
+- Keep the framework technically precise, clear and concise.
+
+Return only the completed framework using these headings:
+
+H - HIGH RELEVANCE
+M+ - MODERATE-TO-HIGH RELEVANCE
+L - LOW RELEVANCE
+NR - NOT RELEVANT
+"""
+
+
+        try:
+
+            response = llm.invoke(
+                [
+                HumanMessage(content = framework_prompt)
+            ]
+            )
+
+            generated_framework = response.content.strip()
+
+            if not generated_framework:
+                raise ValueError(
+                     "The LLM returned an empty framework."
+                )
+
+            # Populate the editable text area.
+            st.session_state.relevance_framework_input = (
+                generated_framework
+            )
+            st.session_state.relevance_framework = (
+                generated_framework
+            )
+
+            st.success(
+                "Relevance framework generated successfully. "
+                "Review and edit it before running the analysis."
+            )
+
+        except Exception as e:
+            st.error(f"Unable to generate relevance framework: {e}")
+            
+
+
+relevance_framework = st.text_area(
+    "Review and Edit Relevance Framework",
+    height = 350,
+    placeholder = (
+        "Generate a framework or enter your own inclusion and exclusion criteria.."
+    ) ,
+    label_visibility = "collapsed" ,
+    key = "relevance_framework_input"
+)
+
+# Keep the edited framework in session state.
+st.session_state.relevance_framework = relevance_framework
+
+st.caption(
+    "You can freely modify the AI-generated framework. The edited version will be used for patent analysis."
+)
+
+            
 # ============================================================
 # PARALLEL PATENT PROCESSING
 # ============================================================
@@ -2384,8 +2536,7 @@ if st.session_state.analysis_started:
             st.session_state.secondary_product_features
         )
 
-        # Capture the project-specific examples on the main
-        # Streamlit thread before starting parallel workers.
+        # Capture the project-specific examples on the main thread before starting parallel workers.
         project_few_shot_examples = st.session_state.get(
             "project_few_shot_examples"
         )
@@ -2537,7 +2688,6 @@ if st.session_state.analysis_started:
                     except Exception as error:
 
                         error_text = str(error)
-
                         failed_patents[index] = error_text
 
                         print(
@@ -2551,7 +2701,6 @@ if st.session_state.analysis_started:
                             credit_stop = True
 
                             st.session_state.credit_exhausted = True
-
                             # Cancel tasks in this batch that have not started.
                             for other_future in future_to_index:
 
