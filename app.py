@@ -601,33 +601,25 @@ def process_single_patent(
         ),
 
         "relevance_framework": relevance_framework,
-
         "primary_product_features": primary_product_features,
-
         "secondary_product_features": secondary_product_features,
 
         "primary_patent_features": [],
-
         "secondary_patent_features": [],
 
         "comparison": [],
-
         "relevance": "",
 
         "confidence": 0,
-
         "rationale": "",
 
         "reasoning": "",
-
         "relevance_framework_only": "",
 
         "confidence_framework_only": 0,
-
         "rationale_framework_only": "",
 
         "reasoning_framework_only": "",
-
         "review_type": "",
 
         # Optional project-specific few-shot examples.
@@ -679,6 +671,266 @@ def render_cards(items):
             render_html(
                 ui.info_card(title, value)
             )
+            
+# ============================================================
+# RESULTS REVIEW AND APPROVAL
+# ============================================================
+
+def render_results_review():
+
+    if not st.session_state.results:
+        return
+
+    st.divider()
+
+    render_html(
+        ui.section(
+            "R",
+            "Review and Approve Results",
+            "Review the AI-generated patent analysis results. "
+            "You can edit the classifications and supporting "
+            "explanations before approving the final results."
+        )
+    )
+
+    # --------------------------------------------------------
+    # CHECK APPROVAL STATUS
+    # --------------------------------------------------------
+
+    if st.session_state.final_results_approved:
+
+        st.success(
+            "Final results have been approved."
+        )
+
+        final_df = pd.DataFrame(
+                  st.session_state.final_results
+            )
+
+        st.dataframe(
+            final_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.download_button(
+            "Download Approved Results",
+            final_df.to_csv(index=False),
+            "RelevanceIQ_Final_Results.csv",
+            "text/csv",
+            key="download_approved_results"
+        )
+
+        return
+
+    # --------------------------------------------------------
+    # INITIAL RESULTS DATAFRAME
+    # --------------------------------------------------------
+
+    result_df = pd.DataFrame(
+        st.session_state.results
+    )
+
+    # --------------------------------------------------------
+    # EDITABLE RESULTS TABLE
+    # --------------------------------------------------------
+
+    st.caption(
+        "Editable fields include relevance ratings, confidence "
+        "scores, rationales and reasoning. Patent identification "
+        "and extracted patent features are read-only."
+    )
+
+    edited_df = st.data_editor(
+        result_df,
+        use_container_width=True,
+        hide_index=True,
+        num_rows="fixed",
+        key="editable_results_table",
+
+        disabled=[
+            "Publication Number",
+            "Title",
+            "Patent Primary Features",
+            "Patent Secondary Features"
+        ],
+
+        column_config={
+
+            "Relevance": st.column_config.SelectboxColumn(
+                "Relevance",
+                options=["H", "M+", "L", "NR"],
+                required=True
+            ),
+
+            "Confidence": st.column_config.NumberColumn(
+                "Confidence",
+                min_value=0,
+                max_value=100,
+                step=1
+            ),
+
+            "Relevance_Framework_Only": st.column_config.SelectboxColumn(
+                "Framework-Only Relevance",
+                options=["H", "M+", "L", "NR"],
+                required=True
+            ),
+
+            "Confidence_Framework_Only": st.column_config.NumberColumn(
+                "Framework-Only Confidence",
+                min_value=0,
+                max_value=100,
+                step=1
+            ),
+
+            "Rationale": st.column_config.TextColumn(
+                "Rationale",
+                width="large"
+            ),
+
+            "Reasoning": st.column_config.TextColumn(
+                "Reasoning",
+                width="large"
+            ),
+
+            "Rationale_Framework_Only": st.column_config.TextColumn(
+                "Framework-Only Rationale",
+                width="large"
+            ),
+
+            "Reasoning_Framework_Only": st.column_config.TextColumn(
+                "Framework-Only Reasoning",
+                width="large"
+            )
+        }
+    )
+
+    # --------------------------------------------------------
+    # APPROVAL BUTTON
+    # --------------------------------------------------------
+
+    st.divider()
+
+    st.warning(
+        "Please review all modifications carefully. "
+        "Once approved, these results will be treated as "
+        "the final patent analysis results."
+    )
+
+    approve_col1, approve_col2, approve_col3 = st.columns(
+        [1, 2, 1]
+    )
+
+    with approve_col2:
+
+        if st.button(
+            "Approve Final Results",
+            use_container_width=True,
+            type="primary",
+            key="approve_final_results"
+        ):
+
+            # Validate relevance ratings.
+            allowed_ratings = {"H", "M+", "L", "NR"}
+
+            invalid_ratings = edited_df[
+                ~edited_df["Relevance"].isin(
+                    allowed_ratings
+                )
+            ]
+
+            invalid_framework_ratings = edited_df[
+                ~edited_df["Relevance_Framework_Only"].isin(
+                    allowed_ratings
+                )
+            ]
+
+            if not invalid_ratings.empty:
+
+                st.error(
+                    "Please correct all invalid relevance ratings."
+                )
+
+                return
+
+            if not invalid_framework_ratings.empty:
+
+                st.error(
+                    "Please correct all invalid framework-only ratings."
+                )
+
+                return
+
+            # Save the edited results.
+            approved_df = edited_df.copy()
+
+            st.session_state.final_results = (
+                approved_df.to_dict(orient="records")
+            )
+
+            st.session_state.results = (
+                approved_df.to_dict(orient="records")
+            )
+
+            # ------------------------------------------------
+            # UPDATE RAW PORTFOLIO RESULTS
+            # ------------------------------------------------
+
+            # Keep the portfolio data consistent with the
+            # manually approved classifications.
+
+            for index, edited_result in zip(
+                sorted(
+                    st.session_state.portfolio_results_by_index
+                ),
+                approved_df.to_dict(orient="records")
+            ):
+
+                original_result = (
+                    st.session_state.portfolio_results_by_index[
+                        index
+                    ]
+                )
+
+                original_result["relevance"] = (
+                    edited_result["Relevance"]
+                )
+
+                original_result["confidence"] = (
+                    edited_result["Confidence"]
+                )
+
+                original_result["rationale"] = (
+                    edited_result["Rationale"]
+                )
+
+                original_result["reasoning"] = (
+                    edited_result["Reasoning"]
+                )
+
+                original_result["relevance_framework_only"] = (
+                    edited_result["Relevance_Framework_Only"]
+                )
+
+                original_result["confidence_framework_only"] = (
+                    edited_result["Confidence_Framework_Only"]
+                )
+
+                original_result["rationale_framework_only"] = (
+                    edited_result["Rationale_Framework_Only"]
+                )
+
+                original_result["reasoning_framework_only"] = (
+                    edited_result["Reasoning_Framework_Only"]
+                )
+
+            st.session_state.final_results_approved = True
+
+            st.success(
+                "Final results approved successfully."
+            )
+
+            st.rerun()
 
 
 # ============================================================
@@ -1584,6 +1836,13 @@ if "checkpoint_save_error" not in st.session_state:
 if "checkpoint_restore_error" not in st.session_state:
     st.session_state.checkpoint_restore_error = None
 
+# Edit the Relevance Ratings Results table
+if "final_results_approved" not in st.session_state:
+    st.session_state.final_results_approved = False
+
+if "final_results" not in st.session_state:
+    st.session_state.final_results = None    
+
 
 # ============================================================
 # DATABASE
@@ -1807,20 +2066,22 @@ if page == "Results":
             )
         )
 
-        st.dataframe(
-            result_df,
-            use_container_width=True,
-            hide_index=True
-        )
+        # st.dataframe(
+        #     result_df,
+        #     use_container_width=True,
+        #     hide_index=True
+        # ) 
 
-        st.download_button(
-            "Download Results",
-            result_df.to_csv(index=False),
-            "RelevanceIQ_Results.csv",
-            "text/csv",
-            key="download_results",
-            on_click="ignore"
-        )
+        render_results_review()
+
+        # st.download_button(
+        #     "Download Results",
+        #     result_df.to_csv(index=False),
+        #     "RelevanceIQ_Results.csv",
+        #     "text/csv",
+        #     key="download_results",
+        #     on_click="ignore"
+        # )
 
     else:
 
@@ -2510,6 +2771,13 @@ if run:
 
         st.stop()
 
+    # --------------------------------------------------------
+    # RESET PREVIOUS APPROVAL STATUS
+    # --------------------------------------------------------
+
+    st.session_state.final_results_approved = False
+    st.session_state.final_results = None    
+
     # if not relevance_framework.strip():
 
     #     st.warning(
@@ -2678,11 +2946,8 @@ if run:
 if st.session_state.analysis_started:
 
     df = st.session_state.df
-
     total_patents = len(df)
-
     results_by_index = st.session_state.results_by_index
-
     failed_patents = st.session_state.failed_patents
 
     pending_indices = [
@@ -3017,45 +3282,22 @@ if st.session_state.analysis_started:
             "All patents have been processed successfully."
         )
 
-    if not result_df.empty:
+    st.session_state.analysis_started = False    
 
-        render_html(
-            ui.hero(
-                "Analysis Progress",
-                "Patent Analysis Results",
-                "Completed patent analyses are saved and available below."
-            )
-        )
+    # if not result_df.empty:
 
-        render_cards([
-            ("Patents Analysed", len(result_df)),
-            ("H", count_rating(result_df, "Relevance", "H")),
-            ("M+", count_rating(result_df, "Relevance", "M+")),
-            ("L", count_rating(result_df, "Relevance", "L")),
-            ("NR", count_rating(result_df, "Relevance", "NR")),
-        ])
-
-        render_html(
-            ui.section(
-                "R",
-                "Results"
-            )
-        )
-
-        st.dataframe(
-            result_df,
-            use_container_width=True,
-            hide_index=True
-        )
-
-        st.download_button(
-            "Download Results",
-            result_df.to_csv(index=False),
-            "RelevanceIQ_Results.csv",
-            "text/csv",
-            key="download_final_results",
-            on_click="ignore"
-        )
+    #     st.success(
+    #     "Patent analysis completed successfully. "
+    #     "Navigate to the Results page to review and edit the results."
+    #     )
+        # st.download_button(
+        #     "Download Results",
+        #     result_df.to_csv(index=False),
+        #     "RelevanceIQ_Results.csv",
+        #     "text/csv",
+        #     key="download_final_results",
+        #     on_click="ignore"
+        # )
 
     if st.session_state.checkpoint_save_error:
 
@@ -3064,13 +3306,13 @@ if st.session_state.analysis_started:
             f"{st.session_state.checkpoint_save_error}"
         )
 
-
 # ============================================================
 # AI GENERATED RECOMMENDATIONS
 # ============================================================
 
 if (
     not st.session_state.analysis_started
+    and st.session_state.final_results_approved
     and st.session_state.df is not None
     and len(st.session_state.portfolio_results_by_index)
         == len(st.session_state.df)
@@ -3209,45 +3451,17 @@ if (
             key="download_ai_recommendations"
         )
 
-
 # ============================================================
-# RESUME SAVED ANALYSIS
+# EDITABLE RESULTS ON ANALYSIS PAGE
 # ============================================================
 
-# if (
-#     not st.session_state.analysis_started
-#     and st.session_state.get("checkpoint_available", False)
-#     and isinstance(st.session_state.get("df"), pd.DataFrame)
-# ):
+if (
+    page == "Analysis"
+    and not st.session_state.analysis_started
+    and st.session_state.results
+):
 
-#     completed_count = len(
-#         st.session_state.results_by_index
-#     )
-
-#     total_count = len(
-#         st.session_state.df
-#     )
-
-#     st.info(
-#         f"An unfinished analysis was restored. "
-#         f"{completed_count} of {total_count} patents are already completed. "
-#         "You can continue without repeating those completed patents."
-#     )
-
-#     if st.button(
-#         "Resume Saved Analysis",
-#         use_container_width=True,
-#         key="resume_saved_analysis"
-#     ):
-
-#         st.session_state.analysis_started = True
-
-#         st.session_state.credit_exhausted = False
-
-#         st.session_state.checkpoint_available = False
-
-#         st.rerun()
-
+    render_results_review()
 
 # ============================================================
 # RETRY FAILED PATENTS
