@@ -1818,7 +1818,8 @@ if page == "Results":
             result_df.to_csv(index=False),
             "RelevanceIQ_Results.csv",
             "text/csv",
-            key="download_results"
+            key="download_results",
+            on_click="ignore"
         )
 
     else:

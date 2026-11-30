@@ -406,9 +406,7 @@ Potentially material limitations include:
 - a required technical mechanism;
 - a required processing step;
 - a required control relationship;
-- a required sensor or input;
 - a required physical arrangement;
-- a required data relationship;
 - a required technical constraint
 
 Do not automatically treat the following as material differences:
@@ -709,7 +707,7 @@ message. Apply them exactly.
 
 For determining the rating, use the definitions of relevance ratings only provided by the user not the one specified in detailed_prompt section.
 ============================================================
-USER-PROVIDED RELEVANCE FRAMEWORK
+RELEVANCE FRAMEWORK
 ============================================================
 
 The user has supplied the following relevance framework:
