@@ -272,9 +272,11 @@ Do not copy their conclusions blindly.
 Compare the technical
 relationship in each example with the current product and patent.
 
-{few_shot_examples}
+General Few-Shot Examples ({few_shot_examples}): 
+Generalized examples of product descriptions, corresponding patent claims, and their relevance ratings. These guide the model's overall relevance assessment approach.
 
-{project_examples}
+Project-Specific Examples ({project_examples}):
+ Product-specific examples containing the particular product description, corresponding patent claims, and relevance ratings. These guide the model's assessment based on the specific product's technical context.
 
 ============================================================
 CLAIM-CENTRIC FTO ANALYSIS

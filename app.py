@@ -1,4 +1,3 @@
-
 import streamlit as st
 from matplotlib.ticker import MaxNLocator
 import sqlite3
@@ -34,13 +33,11 @@ from database import (
 import templates as ui
 from patent_retrieval import render_patent_retrieval
 
-
 # ============================================================
 # PARALLEL PROCESSING CONFIGURATION
 # ============================================================
 
 MAX_WORKERS = 5
-
 
 # ============================================================
 # PAGE CONFIG
@@ -52,7 +49,6 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
-
 
 # ============================================================
 # SERIALIZATION HELPERS
