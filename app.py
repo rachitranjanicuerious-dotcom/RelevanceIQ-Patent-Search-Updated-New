@@ -1591,14 +1591,14 @@ if "checkpoint_restore_error" not in st.session_state:
 
 create_table()
 
-restore_latest_analysis_checkpoint()
+# restore_latest_analysis_checkpoint()
 
-if st.session_state.get("checkpoint_restore_error"):
+# if st.session_state.get("checkpoint_restore_error"):
 
-    st.warning(
-        "A previous analysis checkpoint could not be restored: "
-        f"{st.session_state.checkpoint_restore_error}"
-    )
+#     st.warning(
+#         "A previous analysis checkpoint could not be restored: "
+#         f"{st.session_state.checkpoint_restore_error}"
+#     )
 
 
 # ============================================================
@@ -1846,7 +1846,6 @@ render_html(
     )
 )
 
-
 # ============================================================
 # INPUT SECTION
 # ============================================================
@@ -1981,6 +1980,497 @@ project_examples_file = st.file_uploader(
     )
 )
 
+
+# # ============================================================
+# # RUN ANALYSIS
+# # ============================================================
+
+# st.markdown(
+#     "<br>",
+#     unsafe_allow_html=True
+# )
+
+# run_col1, run_col2, run_col3 = st.columns([1, 2, 1])
+
+# with run_col2:
+
+#     run = st.button(
+#         "Run Relevance Analysis",
+#         use_container_width=True,
+#         key="run_analysis_button"
+#     )
+
+
+# if run:
+
+#     if analysis_source != "retrieval" and uploaded_file is None:
+
+#         st.warning(
+#             "Please upload an Excel file containing the patents."
+#         )
+
+#         st.stop()
+
+#     if not product_description.strip():
+
+#         st.warning(
+#             "Please enter the product description."
+#         )
+
+#         st.stop()
+
+#     # if not relevance_framework.strip():
+
+#     #     st.warning(
+#     #         "Please provide the relevance framework."
+#     #     )
+
+#     #     st.stop()
+
+#     # --------------------------------------------------------
+#     # LOAD PROJECT-SPECIFIC FEW-SHOT EXAMPLES
+#     # --------------------------------------------------------
+
+#     project_examples_json = None
+
+#     if project_examples_file is not None:
+
+#         try:
+
+#             project_examples_json = load_project_few_shot_examples(
+#                 project_examples_file
+#             )
+
+#             st.success(
+#                 "Project-specific few-shot examples loaded successfully."
+#             )
+
+#         except Exception as e:
+
+#             st.error(
+#                 f"Unable to load project-specific few-shot examples: {e}"
+#             )
+
+#             st.stop()
+
+#     # --------------------------------------------------------
+#     # LOAD PATENT DATASET
+#     # --------------------------------------------------------
+
+#     if analysis_source == "retrieval":
+
+#         uploaded_df = prepare_retrieval_for_relevanceiq(
+#             st.session_state["patent_search_candidates"]
+#         )
+
+#     else:
+
+#         try:
+
+#             uploaded_df = pd.read_excel(uploaded_file)
+
+#             uploaded_df = uploaded_df.astype(object)
+
+#             uploaded_df = uploaded_df.where(
+#                 pd.notna(uploaded_df),
+#                 None
+#             )
+
+#         except Exception as e:
+
+#             st.error(
+#                 f"Unable to read the Excel file: {e}"
+#             )
+
+#             st.stop()
+
+#     uploaded_df = normalize_dataframe_for_state(
+#         uploaded_df
+#     )
+
+#     if uploaded_df.empty:
+
+#         st.warning(
+#             "The uploaded Excel file does not contain "
+#             "any patent rows."
+#         )
+
+#         st.stop()
+
+#     required_columns = [
+#         "Publication Number",
+#         "Title",
+#         "Abstract",
+#         "Independent Claims",
+#         "All Claims",
+#     ]
+
+#     missing_columns = [
+#         column
+#         for column in required_columns
+#         if column not in uploaded_df.columns
+#     ]
+
+#     if missing_columns:
+
+#         st.error(
+#             "The uploaded Excel file is missing the following "
+#             f"required columns: {', '.join(missing_columns)}"
+#         )
+
+#         st.stop()
+
+#     # --------------------------------------------------------
+#     # SAVE SESSION DATA
+#     # --------------------------------------------------------
+
+#     st.session_state.df = uploaded_df
+
+#     st.session_state.product_description = product_description
+
+#     # st.session_state.relevance_framework = relevance_framework
+
+#     # Save the uploaded project-specific examples.
+#     # None means generic examples only.
+#     st.session_state.project_few_shot_examples = (
+#         project_examples_json
+#     )
+
+#     st.session_state.results = []
+
+#     st.session_state.results_by_index = {}
+
+#     st.session_state.failed_patents = {}
+
+#     st.session_state.portfolio_results_by_index = {}
+
+#     st.session_state.portfolio_analytics = None
+
+#     st.session_state.ai_recommendations = None
+
+#     st.session_state.portfolio_recommendations_report = None
+
+#     st.session_state.current_index = 0
+
+#     st.session_state.primary_product_features = []
+
+#     st.session_state.secondary_product_features = []
+
+#     st.session_state.product_features_approved = False
+
+#     st.session_state.analysis_started = True
+
+#     st.session_state.analysis_error = False
+
+#     st.session_state.credit_exhausted = False
+
+#     st.session_state.checkpoint_available = False
+
+#     st.session_state.checkpoint_save_error = None
+
+#     st.session_state.checkpoint_restore_checked = True
+
+#     st.session_state.session_id = str(uuid.uuid4())
+
+#     # Save the uploaded dataset, project examples and input parameters
+#     # before any API call.
+#     auto_save_analysis_checkpoint(
+#         status="in_progress"
+#     )
+
+#     st.rerun()
+
+
+# ============================================================
+# PRODUCT FEATURE EXTRACTION
+# ============================================================
+
+if (
+    st.session_state.analysis_started
+    and not st.session_state.product_features_approved
+):
+
+    if (
+        not st.session_state.primary_product_features
+        and not st.session_state.secondary_product_features
+    ):
+
+        render_html(
+            ui.status_card(
+                "Extracting Product Features",
+                "RelevanceIQ is identifying the primary "
+                "and secondary technical features of the "
+                "target product for human review."
+            )
+        )
+
+        product_prompt = f"""
+You are an experienced patent analyst performing an FTO
+(Freedom-to-Operate) technical analysis.
+
+Extract the technical features explicitly disclosed in the
+product description.
+
+PRIMARY FEATURES:
+- Core technical features and mechanisms.
+- Features important for satisfying potential patent claim
+  limitations.
+
+SECONDARY FEATURES:
+- Supporting, auxiliary, optional, control, communication,
+  interface, or peripheral features.
+
+Rules:
+- Extract only explicitly disclosed features.
+- Do not infer or invent features.
+- Keep features concise and technically specific.
+
+{feature_parser.get_format_instructions()}
+
+Product Description:
+{st.session_state.product_description}
+"""
+
+        response = llm.invoke(
+            [
+                HumanMessage(content=product_prompt)
+            ]
+        )
+
+        result = feature_parser.parse(
+            response.content
+        )
+
+        st.session_state.primary_product_features = (
+            result.primary_features
+        )
+
+        st.session_state.secondary_product_features = (
+            result.secondary_features
+        )
+
+        auto_save_analysis_checkpoint(
+            status="in_progress"
+        )
+
+        st.rerun()
+
+    # --------------------------------------------------------
+    # HUMAN REVIEW
+    # --------------------------------------------------------
+
+    render_html(
+        ui.section(
+            "Review Product Features",
+            "Review and edit the extracted features before continuing with patent analysis."
+        )
+    )
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+
+        edited_primary = st.text_area(
+            "Primary Product Features",
+            value="\n".join(
+                st.session_state.primary_product_features
+            ),
+            height=250,
+            key="product_primary_review"
+        )
+
+    with col2:
+
+        edited_secondary = st.text_area(
+            "Secondary Product Features",
+            value="\n".join(
+                st.session_state.secondary_product_features
+            ),
+            height=250,
+            key="product_secondary_review"
+        )
+
+    approve_col1, approve_col2, approve_col3 = st.columns([1, 2, 1])
+
+    with approve_col2:
+
+        if st.button(
+            "Approve Product Features",
+            use_container_width=True,
+            key="approve_product_features"
+        ):
+
+            st.session_state.primary_product_features = [
+                x.strip()
+                for x in edited_primary.split("\n")
+                if x.strip()
+            ]
+
+            st.session_state.secondary_product_features = [
+                x.strip()
+                for x in edited_secondary.split("\n")
+                if x.strip()
+            ]
+
+            st.session_state.product_features_approved = True
+
+            auto_save_analysis_checkpoint(
+                status="in_progress"
+            )
+
+            st.rerun()
+
+    st.stop()
+
+# ============================================================
+# RELEVANCE FRAMEWORK FROM DESCRIPTION
+# ============================================================    
+
+render_html(
+    ui.section(
+        3,
+        "Relevance Framework" ,
+        "Generate an initial framework using AI and edit it to reflect the intended scope of the FTO analysis."
+    )
+)
+
+# Initialize the editable framework
+if "relevance_framework_input" not in st.session_state:
+    st.session_state.relevance_framework_input = (
+        st.session_state.relevance_framework
+    )
+
+# Generate framework button
+generate_framework = st.button(
+    "Generate Relevance Framework",
+    use_container_width = True,
+    key = "generate_framework_button",
+    disabled = not bool(product_description.strip())
+)
+
+if generate_framework:
+    with st.spinner("Generating relevance framework....."):
+
+        framework_prompt = f"""
+You are an experienced patent analyst specializing in
+Freedom-to-Operate (FTO) analysis.
+
+Your task is to develop a complete, product-specific
+Relevance Framework based exclusively on the product
+description provided below.
+
+PRODUCT DESCRIPTION:
+{product_description}
+
+OBJECTIVE:
+
+Analyse the supplied product description to understand its
+specific technical scope, including its components, structures,
+mechanisms, operating principles and functions.
+
+Based on this understanding, independently develop criteria
+for classifying patent claims into four relevance categories:
+H, M+, L and NR.
+
+The framework must be tailored to the actual product described.
+Do not generate generic or reusable relevance criteria.
+
+3. RELEVANCE CLASSIFICATION
+
+Define each category specifically in the context of the
+supplied product description.
+
+H - HIGH RELEVANCE:
+Identify the specific types of patent claims that should
+receive an H rating because of their direct and substantial
+technical correspondence with the product.
+
+M+ - MODERATE-TO-HIGH RELEVANCE:
+Identify the specific types of patent claims that should
+receive an M+ rating because they cover meaningful associated
+technologies, components, mechanisms or alternative
+implementations related to the product.
+
+L - LOW RELEVANCE:
+Identify the specific types of patent claims that should
+receive an L rating because they have a limited but
+technically meaningful relationship with the product.
+
+NR - NOT RELEVANT:
+Identify the specific types of patent claims that should
+receive an NR rating because they do not have a meaningful
+technical relationship with the product.
+
+IMPORTANT INSTRUCTIONS:
+
+- Derive every criterion from the supplied product description.
+- Identify the actual technical components, structures,
+  mechanisms and functions described in the product.
+- Make the H, M+, L and NR definitions product-specific.
+- Consider alternative implementations only when they
+  perform functions technically related to the product.
+- Do not introduce technologies, components, functions
+  or applications that are not supported by the description.
+- Do not use generic criteria that could apply unchanged
+  to any unrelated product.
+- Do not classify or evaluate individual patents.
+- Keep the framework technically precise, clear and concise.
+
+Return only the completed framework using these headings:
+
+H - HIGH RELEVANCE
+M+ - MODERATE-TO-HIGH RELEVANCE
+L - LOW RELEVANCE
+NR - NOT RELEVANT
+"""
+        try:
+
+            response = llm.invoke(
+                [
+                HumanMessage(content = framework_prompt)
+            ]
+            )
+
+            generated_framework = response.content.strip()
+
+            if not generated_framework:
+                raise ValueError(
+                     "The LLM returned an empty framework."
+                )
+
+            # Populate the editable text area.
+            st.session_state.relevance_framework_input = (
+                generated_framework
+            )
+
+            # st.session_state.relevance_framework = (
+            #     generated_framework
+            # )
+
+            st.success(
+                "Relevance framework generated successfully. "
+                "Review and edit it before running the analysis."
+            )
+
+        except Exception as e:
+            st.error(f"Unable to generate relevance framework: {e}")
+
+relevance_framework = st.text_area(
+    "Review and Edit Relevance Framework",
+    height = 350,
+    placeholder = (
+        "Generate a framework or enter your own inclusion and exclusion criteria.."
+    ) ,
+    label_visibility = "collapsed" ,
+    key = "relevance_framework_input"
+)
+
+# Keep the edited framework in session state.
+st.session_state.relevance_framework = relevance_framework
+
+st.caption(
+    "You can freely modify the AI-generated framework. The edited version will be used for patent analysis."
+)
 
 # ============================================================
 # RUN ANALYSIS
@@ -2181,303 +2671,6 @@ if run:
 
     st.rerun()
 
-
-# ============================================================
-# PRODUCT FEATURE EXTRACTION
-# ============================================================
-
-if (
-    st.session_state.analysis_started
-    and not st.session_state.product_features_approved
-):
-
-    if (
-        not st.session_state.primary_product_features
-        and not st.session_state.secondary_product_features
-    ):
-
-        render_html(
-            ui.status_card(
-                "Extracting Product Features",
-                "RelevanceIQ is identifying the primary "
-                "and secondary technical features of the "
-                "target product for human review."
-            )
-        )
-
-        product_prompt = f"""
-You are an experienced patent analyst performing an FTO
-(Freedom-to-Operate) technical analysis.
-
-Extract the technical features explicitly disclosed in the
-product description.
-
-PRIMARY FEATURES:
-- Core technical features and mechanisms.
-- Features important for satisfying potential patent claim
-  limitations.
-
-SECONDARY FEATURES:
-- Supporting, auxiliary, optional, control, communication,
-  interface, or peripheral features.
-
-Rules:
-- Extract only explicitly disclosed features.
-- Do not infer or invent features.
-- Keep features concise and technically specific.
-
-{feature_parser.get_format_instructions()}
-
-Product Description:
-{st.session_state.product_description}
-"""
-
-        response = llm.invoke(
-            [
-                HumanMessage(content=product_prompt)
-            ]
-        )
-
-        result = feature_parser.parse(
-            response.content
-        )
-
-        st.session_state.primary_product_features = (
-            result.primary_features
-        )
-
-        st.session_state.secondary_product_features = (
-            result.secondary_features
-        )
-
-        auto_save_analysis_checkpoint(
-            status="in_progress"
-        )
-
-        st.rerun()
-
-    # --------------------------------------------------------
-    # HUMAN REVIEW
-    # --------------------------------------------------------
-
-    render_html(
-        ui.section(
-            "Review Product Features",
-            "Review and edit the extracted features before continuing with patent analysis."
-        )
-    )
-
-    col1, col2 = st.columns(2)
-
-    with col1:
-
-        edited_primary = st.text_area(
-            "Primary Product Features",
-            value="\n".join(
-                st.session_state.primary_product_features
-            ),
-            height=250,
-            key="product_primary_review"
-        )
-
-    with col2:
-
-        edited_secondary = st.text_area(
-            "Secondary Product Features",
-            value="\n".join(
-                st.session_state.secondary_product_features
-            ),
-            height=250,
-            key="product_secondary_review"
-        )
-
-    approve_col1, approve_col2, approve_col3 = st.columns([1, 2, 1])
-
-    with approve_col2:
-
-        if st.button(
-            "Approve Product Features",
-            use_container_width=True,
-            key="approve_product_features"
-        ):
-
-            st.session_state.primary_product_features = [
-                x.strip()
-                for x in edited_primary.split("\n")
-                if x.strip()
-            ]
-
-            st.session_state.secondary_product_features = [
-                x.strip()
-                for x in edited_secondary.split("\n")
-                if x.strip()
-            ]
-
-            st.session_state.product_features_approved = True
-
-            auto_save_analysis_checkpoint(
-                status="in_progress"
-            )
-
-            st.rerun()
-
-    st.stop()
-
-# ============================================================
-# RELEVANCE FRAMEWORK FROM DESCRIPTION
-# ============================================================    
-
-render_html(
-    ui.section(
-        3,
-        "Relevance Framework" ,
-        "Generate an initial framework using AI and edit it to reflect the intended scope of the FTO analysis."
-    )
-)
-
-# Initialize the editable framework
-if "relevance_framework_input" not in st.session_state:
-    st.session_state.relevance_framework_input = (
-        st.session_state.relevance_framework
-    )
-
-# Generate framework button
-generate_framework = st.button(
-    "Generate Relevance Framework",
-    use_container_width = True,
-    key = "generate_framework_button",
-    disabled = not bool(product_description.strip())
-)
-
-
-if generate_framework:
-    with st.spinner("Generating relevance framework....."):
-
-        framework_prompt = f"""
-You are an experienced patent analyst specializing in
-Freedom-to-Operate (FTO) analysis.
-
-Your task is to develop a complete, product-specific
-Relevance Framework based exclusively on the product
-description provided below.
-
-PRODUCT DESCRIPTION:
-{product_description}
-
-OBJECTIVE:
-
-Analyse the supplied product description to understand its
-specific technical scope, including its components, structures,
-mechanisms, operating principles and functions.
-
-Based on this understanding, independently develop criteria
-for classifying patent claims into four relevance categories:
-H, M+, L and NR.
-
-The framework must be tailored to the actual product described.
-Do not generate generic or reusable relevance criteria.
-
-3. RELEVANCE CLASSIFICATION
-
-Define each category specifically in the context of the
-supplied product description.
-
-H - HIGH RELEVANCE:
-Identify the specific types of patent claims that should
-receive an H rating because of their direct and substantial
-technical correspondence with the product.
-
-M+ - MODERATE-TO-HIGH RELEVANCE:
-Identify the specific types of patent claims that should
-receive an M+ rating because they cover meaningful associated
-technologies, components, mechanisms or alternative
-implementations related to the product.
-
-L - LOW RELEVANCE:
-Identify the specific types of patent claims that should
-receive an L rating because they have a limited but
-technically meaningful relationship with the product.
-
-NR - NOT RELEVANT:
-Identify the specific types of patent claims that should
-receive an NR rating because they do not have a meaningful
-technical relationship with the product.
-
-IMPORTANT INSTRUCTIONS:
-
-- Derive every criterion from the supplied product description.
-- Identify the actual technical components, structures,
-  mechanisms and functions described in the product.
-- Make the H, M+, L and NR definitions product-specific.
-- Consider alternative implementations only when they
-  perform functions technically related to the product.
-- Do not introduce technologies, components, functions
-  or applications that are not supported by the description.
-- Do not use generic criteria that could apply unchanged
-  to any unrelated product.
-- Do not classify or evaluate individual patents.
-- Keep the framework technically precise, clear and concise.
-
-Return only the completed framework using these headings:
-
-H - HIGH RELEVANCE
-M+ - MODERATE-TO-HIGH RELEVANCE
-L - LOW RELEVANCE
-NR - NOT RELEVANT
-"""
-
-
-        try:
-
-            response = llm.invoke(
-                [
-                HumanMessage(content = framework_prompt)
-            ]
-            )
-
-            generated_framework = response.content.strip()
-
-            if not generated_framework:
-                raise ValueError(
-                     "The LLM returned an empty framework."
-                )
-
-            # Populate the editable text area.
-            st.session_state.relevance_framework_input = (
-                generated_framework
-            )
-            st.session_state.relevance_framework = (
-                generated_framework
-            )
-
-            st.success(
-                "Relevance framework generated successfully. "
-                "Review and edit it before running the analysis."
-            )
-
-        except Exception as e:
-            st.error(f"Unable to generate relevance framework: {e}")
-            
-
-
-relevance_framework = st.text_area(
-    "Review and Edit Relevance Framework",
-    height = 350,
-    placeholder = (
-        "Generate a framework or enter your own inclusion and exclusion criteria.."
-    ) ,
-    label_visibility = "collapsed" ,
-    key = "relevance_framework_input"
-)
-
-# Keep the edited framework in session state.
-st.session_state.relevance_framework = relevance_framework
-
-st.caption(
-    "You can freely modify the AI-generated framework. The edited version will be used for patent analysis."
-)
-
-            
 # ============================================================
 # PARALLEL PATENT PROCESSING
 # ============================================================
@@ -2860,7 +3053,8 @@ if st.session_state.analysis_started:
             result_df.to_csv(index=False),
             "RelevanceIQ_Results.csv",
             "text/csv",
-            key="download_final_results"
+            key="download_final_results",
+            on_click="ignore"
         )
 
     if st.session_state.checkpoint_save_error:
@@ -3020,39 +3214,39 @@ if (
 # RESUME SAVED ANALYSIS
 # ============================================================
 
-if (
-    not st.session_state.analysis_started
-    and st.session_state.get("checkpoint_available", False)
-    and isinstance(st.session_state.get("df"), pd.DataFrame)
-):
+# if (
+#     not st.session_state.analysis_started
+#     and st.session_state.get("checkpoint_available", False)
+#     and isinstance(st.session_state.get("df"), pd.DataFrame)
+# ):
 
-    completed_count = len(
-        st.session_state.results_by_index
-    )
+#     completed_count = len(
+#         st.session_state.results_by_index
+#     )
 
-    total_count = len(
-        st.session_state.df
-    )
+#     total_count = len(
+#         st.session_state.df
+#     )
 
-    st.info(
-        f"An unfinished analysis was restored. "
-        f"{completed_count} of {total_count} patents are already completed. "
-        "You can continue without repeating those completed patents."
-    )
+#     st.info(
+#         f"An unfinished analysis was restored. "
+#         f"{completed_count} of {total_count} patents are already completed. "
+#         "You can continue without repeating those completed patents."
+#     )
 
-    if st.button(
-        "Resume Saved Analysis",
-        use_container_width=True,
-        key="resume_saved_analysis"
-    ):
+#     if st.button(
+#         "Resume Saved Analysis",
+#         use_container_width=True,
+#         key="resume_saved_analysis"
+#     ):
 
-        st.session_state.analysis_started = True
+#         st.session_state.analysis_started = True
 
-        st.session_state.credit_exhausted = False
+#         st.session_state.credit_exhausted = False
 
-        st.session_state.checkpoint_available = False
+#         st.session_state.checkpoint_available = False
 
-        st.rerun()
+#         st.rerun()
 
 
 # ============================================================
@@ -3079,7 +3273,6 @@ if (
         )
 
         st.rerun()
-
 
 # ============================================================
 # FOOTER
