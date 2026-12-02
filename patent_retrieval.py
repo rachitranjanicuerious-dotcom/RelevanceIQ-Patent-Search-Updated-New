@@ -327,7 +327,7 @@ def retrieve_patents(
     source_df: pd.DataFrame,
     product_description: str,
     similarity_threshold: float = 0.02,
-    semantic_threshold: float = 0.30,
+    semantic_threshold: float = 0.33,
     use_openai_embeddings: bool = True,
     rrf_k: int = 60,
     progress_callback: Optional[ProgressCallback] = None,
@@ -466,7 +466,7 @@ def render_patent_retrieval() -> None:
         )
 
         similarity_threshold = 0.02
-        semantic_threshold = 0.43
+        semantic_threshold = 0.33
 
         submitted = st.form_submit_button(
             "Search Patents",
