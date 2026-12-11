@@ -2077,7 +2077,7 @@ def _render_executive_summary(
     percentages = analytics["rating_percentages"]
 
     metric_cols = st.columns(5)
-    metric_cols[0].metric("Total Patents", analytics["total_patents"])
+    metric_cols[0].metric("Total Patents", analytics["total_patents"], "100.0%")
     for column, rating in zip(metric_cols[1:], ["H", "M+", "L", "NR"]):
         column.metric(
             rating,
