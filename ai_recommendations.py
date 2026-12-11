@@ -2356,26 +2356,26 @@ def _render_portfolio_insights(recommendations, analytics=None):
 
     if analytics and analytics.get("feature_analytics"):
         feature_rows = analytics["feature_analytics"]
-        st.subheader("Technical Concentration Across Product Features")
-        labels = [item["display_feature"] for item in feature_rows]
-        rating_matrix = np.array([
-            [item["H"], item["M+"], item["L"], item["NR"]]
-            for item in feature_rows
-        ])
-        fig, ax = plt.subplots(
-            figsize=(8, max(3.5, 0.55 * len(labels) + 1.2))
-        )
-        heatmap = ax.imshow(rating_matrix, aspect="auto")
-        ax.set_yticks(range(len(labels)))
-        ax.set_yticklabels(labels)
-        ax.set_xticks(range(4))
-        ax.set_xticklabels(["H", "M+", "L", "NR"])
-        ax.set_xlabel("Patent Relevance Rating")
-        ax.set_title("Feature-wise Patent Relevance Heatmap")
-        fig.colorbar(heatmap, ax=ax, label="Unique publications")
-        fig.tight_layout()
-        st.pyplot(fig, use_container_width=True)
-        plt.close(fig)
+        # st.subheader("Technical Concentration Across Product Features")
+        # labels = [item["display_feature"] for item in feature_rows]
+        # rating_matrix = np.array([
+        #     [item["H"], item["M+"], item["L"], item["NR"]]
+        #     for item in feature_rows
+        # ])
+        # fig, ax = plt.subplots(
+        #     figsize=(8, max(3.5, 0.55 * len(labels) + 1.2))
+        # )
+        # heatmap = ax.imshow(rating_matrix, aspect="auto")
+        # ax.set_yticks(range(len(labels)))
+        # ax.set_yticklabels(labels)
+        # ax.set_xticks(range(4))
+        # ax.set_xticklabels(["H", "M+", "L", "NR"])
+        # ax.set_xlabel("Patent Relevance Rating")
+        # ax.set_title("Feature-wise Patent Relevance Heatmap")
+        # fig.colorbar(heatmap, ax=ax, label="Unique publications")
+        # fig.tight_layout()
+        # st.pyplot(fig, use_container_width=True)
+        # plt.close(fig)
 
         st.subheader("Patent Concentration by Product Feature")
         concentration = sorted(
