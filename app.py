@@ -164,7 +164,9 @@ def load_project_few_shot_examples(uploaded_file):
         "independent claims": "Independent Claims",
         "independent claim": "Independent Claims",
         "all claims": "All Claims",
-        "family members" : "Family Members"
+        "family members" : "Family Members" ,
+        "legal status"   : "Legal Status"
+        
     }
 
     rename_columns = {}
@@ -204,6 +206,7 @@ def load_project_few_shot_examples(uploaded_file):
         "Independent Claims",
         "All Claims",
         "Relevance Rating",
+        "Legal Status"
         
     ]
 
@@ -591,6 +594,7 @@ def process_single_patent(
 
         "title": row_data.get("Title", ""),
         "family_members": row_data.get("Family Members", ""),
+        "legal_status": row_data.get("Legal Status", ""),
 
         "abstract": row_data.get("Abstract", ""),
 
@@ -2620,6 +2624,7 @@ if run:
         "Abstract",
         "Independent Claims",
         "All Claims",
+        "Legal Status"
     ]
 
     missing_columns = [
@@ -2834,6 +2839,8 @@ if st.session_state.analysis_started:
                                 "title",
                                 ""
                             ),
+
+                            "Legal Status": result.get( "legal_status",  "" ),
 
                             "Family Members": result.get(
                                                             "family_members",

@@ -77,7 +77,19 @@ class JurisdictionInsight(BaseModel):
     high_concern_publication_numbers: list[str]
     lower_concern_publication_numbers: list[str]
     analysis: str
-    recommended_action: str    
+    recommended_action: str
+
+class LegalStatusInsight(BaseModel):
+    jurisdiction: str
+    country_code: str
+    granted_patents: int
+    pending_patents: int
+    lapsed_patents: int
+    revoked_expired_patents: int = 0
+    not_specified_patents: int
+    priority_publication_numbers: list[str]
+    analysis: str
+    recommended_action: str
 
 class AIRecommendationsOutput(BaseModel):
     executive_summary: str
@@ -88,17 +100,17 @@ class AIRecommendationsOutput(BaseModel):
     final_assessment: str
     unresolved_uncertainties: list[str]
     jurisdiction_insights: list[JurisdictionInsight]
+    legal_status_insights: list[LegalStatusInsight] = Field(default_factory=list)
 
 
 ai_recommendations_parser = PydanticOutputParser(
     pydantic_object=AIRecommendationsOutput
 )
 
-# ----------------- schemas for feature consolidation ------------------
+# ----------------- schemas for feature consolidation------------------
 
 class CanonicalFeatures(BaseModel):
     features: list[str]
-
 
 class FeatureMapping(BaseModel):
     mapping: dict[str, str]
@@ -117,7 +129,6 @@ OTHER_FEATURE_LABEL = "Other"
 # ============================================================
 # 6.2 HELPER FUNCTIONS
 # ============================================================
-
 
 def _get_value(record, key, default=None):
     """
@@ -927,8 +938,6 @@ def calculate_patent_analytics(
     }
 
 
-
-
 # ============================================================
 # JURISDICTION ANALYTICS
 # ============================================================
@@ -984,6 +993,7 @@ JURISDICTION_NAMES = {
     "AP": "African Regional Intellectual Property Organization",
     "OA": "African Intellectual Property Organization",
 }
+
 
 
 def _get_patent_field(record, field, default=None):
@@ -1061,6 +1071,75 @@ def get_jurisdiction_code(publication_number):
     text = str(publication_number).strip().upper()
     match = re.match(r"^([A-Z]{2})\s*[-/]?\s*\d", text)
     return match.group(1) if match else None
+
+
+# ------------------------------------------------------------
+# LEGAL STATUS
+# ------------------------------------------------------------
+
+LEGAL_STATUS_FIELDS = (
+    "Legal Status",
+    "Current Legal Status",
+    "Legal Status/Event",
+    "Legal Status Event",
+)
+
+LEGAL_STATUS_CATEGORIES = ["GRANTED", "PENDING", "LAPSED", "REVOKED/EXPIRED"]
+LEGAL_STATUS_UNSPECIFIED = "NOT SPECIFIED"
+LEGAL_STATUS_DISPLAY = LEGAL_STATUS_CATEGORIES + [LEGAL_STATUS_UNSPECIFIED]
+
+
+def normalize_legal_status(value):
+    """
+    Map a raw legal status value to GRANTED / PENDING / LAPSED /
+    REVOKED/EXPIRED.
+
+    Anything containing "revoked" or "expired" (including "Revocation",
+    "Expiry", "Expiration", "Granted - Expired", "Lapsed/Expired") is
+    counted as REVOKED/EXPIRED. Blank or unrecognised values become
+    NOT SPECIFIED.
+    """
+    try:
+        if value is None or (
+            not isinstance(value, (list, tuple, set, dict)) and pd.isna(value)
+        ):
+            return LEGAL_STATUS_UNSPECIFIED
+    except (TypeError, ValueError):
+        pass
+
+    text = str(value).strip().upper()
+
+    if text in LEGAL_STATUS_CATEGORIES:
+        return text
+
+    # Revoked / expired is checked FIRST so that values such as
+    # "Granted - Expired" or "Lapsed/Expired" are not counted as
+    # GRANTED or LAPSED.
+    if "REVOK" in text or "EXPIR" in text:
+        return "REVOKED/EXPIRED"
+    if "LAPSED" in text:
+        return "LAPSED"
+    if "PENDING" in text:
+        return "PENDING"
+    if "GRANTED" in text:
+        return "GRANTED"
+
+    return LEGAL_STATUS_UNSPECIFIED
+
+
+def _get_legal_status(patent):
+    """Return the first populated legal status field of a patent record."""
+    for field in LEGAL_STATUS_FIELDS:
+        value = _get_value(patent, field, None)
+        try:
+            if value is not None and str(value).strip() and not (
+                not isinstance(value, (list, tuple, set, dict)) and pd.isna(value)
+            ):
+                return str(value).strip()
+        except (TypeError, ValueError):
+            if value is not None:
+                return str(value).strip()
+    return ""
 
 
 def calculate_jurisdiction_analytics(patent_results):
@@ -1177,6 +1256,110 @@ def calculate_jurisdiction_analytics(patent_results):
 
 
 # ============================================================
+# LEGAL STATUS ANALYTICS
+# ============================================================
+
+def calculate_legal_status_analytics(patent_results):
+    """
+    Legal status by country, using the Legal Status column.
+
+    Each analyzed publication number carries exactly one country code, and
+    its Legal Status value belongs to that publication in that country. So
+    every publication is grouped under its own country code and its status
+    is reported for that country only. Family Members are not used here.
+
+    Priority publications = H / M+ publications that are GRANTED or PENDING.
+    """
+    records = {}
+    processed = set()
+    priority_publications = []
+    overall_counts = {c: 0 for c in LEGAL_STATUS_DISPLAY}
+
+    for patent in patent_results or []:
+        publication_number = str(
+            _get_patent_field(patent, "publication_number", "") or ""
+        ).strip().upper()
+
+        if not publication_number or publication_number in processed:
+            continue
+
+        relevance = str(
+            _get_patent_field(patent, "relevance", "") or ""
+        ).strip().upper()
+
+        if relevance not in {"H", "M+", "L", "NR"}:
+            continue
+
+        code = get_jurisdiction_code(publication_number)
+        if not code:
+            continue
+
+        processed.add(publication_number)
+
+        raw_status = _get_legal_status(patent)
+        status = normalize_legal_status(raw_status)
+
+        entry = {
+            "publication_number": publication_number,
+            "relevance": relevance,
+            "legal_status": status,
+            "raw_legal_status": raw_status,
+            "country_code": code,
+        }
+
+        record = records.setdefault(code, {
+            status_name: [] for status_name in LEGAL_STATUS_DISPLAY
+        })
+        record[status].append(entry)
+        overall_counts[status] += 1
+
+        if relevance in {"H", "M+"} and status in {"GRANTED", "PENDING"}:
+            priority_publications.append(entry)
+
+    analytics = []
+
+    for code, by_status in records.items():
+        counts = {s: len(by_status[s]) for s in LEGAL_STATUS_DISPLAY}
+        priority = sorted(
+            e["publication_number"]
+            for s in ("GRANTED", "PENDING")
+            for e in by_status[s]
+            if e["relevance"] in {"H", "M+"}
+        )
+        analytics.append({
+            "jurisdiction": JURISDICTION_NAMES.get(code, code),
+            "country_code": code,
+            "total_patents": sum(counts.values()),
+            "legal_status_counts": counts,
+            "legal_status_publications": {
+                s: sorted(by_status[s], key=lambda e: e["publication_number"])
+                for s in LEGAL_STATUS_DISPLAY
+            },
+            "priority_patents": len(priority),
+            "priority_publication_numbers": priority,
+        })
+
+    analytics.sort(
+        key=lambda item: (
+            item["priority_patents"],
+            item["legal_status_counts"]["GRANTED"],
+            item["total_patents"],
+        ),
+        reverse=True,
+    )
+
+    priority_publications.sort(key=lambda e: e["publication_number"])
+
+    return {
+        "legal_status_analytics": analytics,
+        "legal_status_overall_counts": overall_counts,
+        "legal_status_total_countries": len(analytics),
+        "legal_status_priority_publications": priority_publications,
+    }
+
+
+
+# ============================================================
 # 6.10 GENERATE AI GENERATED RECOMMENDATIONS USING LLM
 # ============================================================
 
@@ -1184,7 +1367,7 @@ def generate_ai_recommendations(
     patent_results,
     product_description
 ):
-    """Generate AI recommendations for the current eight-section structure."""
+    """Generate AI recommendations for the current nine-section structure."""
 
     analytics = calculate_patent_analytics(
         patent_results,
@@ -1248,6 +1431,31 @@ def generate_ai_recommendations(
         for item in jurisdiction_analytics["jurisdiction_analytics"]
     ]
 
+    legal_status_analytics = calculate_legal_status_analytics(
+        patent_results
+    )
+
+    legal_status_summary = [
+        {
+            "jurisdiction": item["jurisdiction"],
+            "country_code": item["country_code"],
+            "total_patents": item["total_patents"],
+            "legal_status_counts": item["legal_status_counts"],
+            "priority_publication_numbers":
+                item["priority_publication_numbers"],
+            "publications": [
+                {
+                    "publication_number": entry["publication_number"],
+                    "rating": entry["relevance"],
+                    "legal_status": entry["legal_status"],
+                }
+                for status_name in LEGAL_STATUS_DISPLAY
+                for entry in item["legal_status_publications"][status_name]
+            ],
+        }
+        for item in legal_status_analytics["legal_status_analytics"]
+    ]
+
     recommendation_prompt = f"""
 You are a senior patent portfolio analyst preparing technical and strategic
 recommendations for RelevanceIQ. Use only the supplied product description,
@@ -1273,6 +1481,9 @@ FINAL HUMAN-REVIEWED PATENT RESULTS AND EVIDENCE
 JURISDICTION-WISE PATENT FAMILY ANALYSIS
 {json.dumps(jurisdiction_summary, indent=2)}
 
+LEGAL STATUS BY COUNTRY OF PUBLICATION
+{json.dumps(legal_status_summary, indent=2)}
+
 The jurisdiction data is derived from the Family Members field.
 
 Interpretation rules:
@@ -1293,7 +1504,7 @@ Interpretation rules:
   jurisdiction_insights list.
 
 REQUIRED OUTPUT STRUCTURE
-Generate content for exactly these eight subsections. Do not create separate
+Generate content for exactly these nine subsections. Do not create separate
 sections for additional investigation, lower-priority portfolio review areas,
 or generic AI recommendations.
 
@@ -1346,7 +1557,7 @@ or generic AI recommendations.
 - Do not infer competitor market share, patent ownership trends, or emerging
   technologies unless the supplied data supports them.
 
- 6. JURISDICTION INSIGHTS
+6. JURISDICTION INSIGHTS
 - jurisdiction_insights: provide evidence-based observations for jurisdictions
   represented in the supplied Family Members data.
 - Each item must include jurisdiction, country_code, high_concern_patents,
@@ -1368,7 +1579,39 @@ or generic AI recommendations.
 - Return an empty list if the available data does not support a meaningful
   jurisdiction-level observation.
 
-7. STRATEGIC ACTION PLAN
+7. LEGAL STATUS INSIGHTS
+- legal_status_insights: provide evidence-based observations on the legal
+  status of the analyzed publications, by country of publication, using the
+  supplied "LEGAL STATUS BY COUNTRY OF PUBLICATION" data.
+- Each item must include jurisdiction, country_code, granted_patents,
+  pending_patents, lapsed_patents, revoked_expired_patents,
+  not_specified_patents, priority_publication_numbers, analysis, and
+  recommended_action.
+- Use the supplied counts and priority publication numbers exactly. Do not
+  recalculate them. The supplied REVOKED/EXPIRED count is the value for
+  revoked_expired_patents.
+- The legal status of a publication applies to that publication in the country
+  of its own publication number only. Do not extend it to other family members
+  or to other countries.
+- Status values are GRANTED, PENDING, LAPSED, REVOKED/EXPIRED or NOT SPECIFIED.
+  NOT SPECIFIED means the status was not supplied; it does not mean lapsed or
+  in force.
+- GRANTED means the publication is recorded as granted; it does not by itself
+  establish that the patent is currently in force or enforceable (maintenance
+  fees, term and national validation are not supplied).
+- PENDING means an application is recorded as pending; claims may still change
+  and no rights are established yet.
+- LAPSED does not establish clearance: reinstatement is possible and related
+  publications may exist. Do not treat LAPSED as legally irrelevant.
+- REVOKED/EXPIRED means the publication is recorded as revoked or expired in
+  its own country. It does not establish clearance for related family members
+  or other countries, and it must not be described as legally irrelevant.
+- Priority publications are H / M+ publications that are GRANTED or PENDING.
+  Give these higher follow-up priority than LAPSED, REVOKED/EXPIRED or
+  NOT SPECIFIED ones.
+- Return an empty list if the data does not support a meaningful observation.
+
+8. STRATEGIC ACTION PLAN
 - strategic_actions: provide practical actions based on the preceding findings.
 - Each item must include action, priority (High/Medium/Low), timeline
   (Immediate/Short-term/Medium-term), rationale, associated_features,
@@ -1379,7 +1622,7 @@ or generic AI recommendations.
   Business Strategy. Do not invent named individuals or dates.
 - Consolidate duplicate actions addressing the same underlying issue.
 
-8. FINAL DECISION & GOVERNANCE
+9. FINAL DECISION & GOVERNANCE
 - final_assessment: summarize the overall screening position, the main
   considerations, and the next decision steps. Do not provide legal clearance.
 - unresolved_uncertainties: list material technical, claim, jurisdiction,
@@ -1445,6 +1688,18 @@ Return valid JSON only and follow this schema exactly:
     )
     analytics["jurisdictions_with_lower_concern"] = (
         jurisdiction_analytics["jurisdictions_with_lower_concern"]
+    )
+    analytics["legal_status_analytics"] = (
+        legal_status_analytics["legal_status_analytics"]
+    )
+    analytics["legal_status_overall_counts"] = (
+        legal_status_analytics["legal_status_overall_counts"]
+    )
+    analytics["legal_status_total_countries"] = (
+        legal_status_analytics["legal_status_total_countries"]
+    )
+    analytics["legal_status_priority_publications"] = (
+        legal_status_analytics["legal_status_priority_publications"]
     )
 
     return analytics, recommendations
@@ -1549,6 +1804,10 @@ def create_feature_concentration_figure(analytics):
         )
     )
 
+    # Always draw on a white background.
+    fig.patch.set_facecolor("white")
+    ax.set_facecolor("white")
+
     y = np.arange(len(names))
     left = np.zeros(len(names), dtype=int)
 
@@ -1622,6 +1881,8 @@ def _create_recommendation_charts(analytics):
     counts = analytics["rating_counts"]
 
     fig, ax = plt.subplots(figsize=(6.5, 4.2))
+    fig.patch.set_facecolor("white")
+    ax.set_facecolor("white")
     ratings = ["H", "M+", "L", "NR"]
     values = [counts.get(rating, 0) for rating in ratings]
 
@@ -1642,7 +1903,10 @@ def _create_recommendation_charts(analytics):
 
     fig.tight_layout()
     image_buffer = BytesIO()
-    fig.savefig(image_buffer, format="png", dpi=180, bbox_inches="tight")
+    fig.savefig(
+        image_buffer, format="png", dpi=180,
+        bbox_inches="tight", facecolor="white"
+    )
     image_buffer.seek(0)
     chart_images["rating"] = image_buffer
     plt.close(fig)
@@ -1650,7 +1914,10 @@ def _create_recommendation_charts(analytics):
     feature_fig = create_feature_concentration_figure(analytics)
     if feature_fig is not None:
         image_buffer = BytesIO()
-        feature_fig.savefig(image_buffer, format="png", dpi=180, bbox_inches="tight")
+        feature_fig.savefig(
+            image_buffer, format="png", dpi=180,
+            bbox_inches="tight", facecolor="white"
+        )
         image_buffer.seek(0)
         chart_images["features"] = image_buffer
         plt.close(feature_fig)
@@ -1668,7 +1935,7 @@ def generate_ai_recommendations_report(
     analytics=None,
     recommendations=None
 ):
-    """Generate a DOCX report using the current eight-subsection structure."""
+    """Generate a DOCX report using the current nine-subsection structure."""
 
     if analytics is None or recommendations is None:
         analytics, recommendations = generate_ai_recommendations(
@@ -1892,7 +2159,102 @@ def generate_ai_recommendations_report(
         "Important: Family membership and publication in a jurisdiction "
         "do not establish grant, current legal status, enforceability, or "
         "freedom to operate in that jurisdiction."
-    )   
+    )
+
+    # 3.4 Legal Status Insights
+    document.add_heading("3.4 Legal Status Insights", level=2)
+    document.add_paragraph(
+        "This section reports the Legal Status recorded for each analyzed "
+        "publication, grouped by the country code of its own publication "
+        "number. Status applies to that publication in that country only and "
+        "is not extended to family members or other countries. Priority "
+        "publications are H / M+ publications that are Granted or Pending."
+    )
+
+    legal_rows = []
+    for item in analytics.get("legal_status_analytics", []):
+        status_counts = item["legal_status_counts"]
+        legal_rows.append([
+            item["jurisdiction"],
+            item["country_code"],
+            item["total_patents"],
+            status_counts["GRANTED"],
+            status_counts["PENDING"],
+            status_counts["LAPSED"],
+            status_counts["REVOKED/EXPIRED"],
+            status_counts["NOT SPECIFIED"],
+            item["priority_patents"],
+        ])
+
+    if legal_rows:
+        _add_dataframe_style_table(
+            document,
+            [
+                "Country",
+                "Code",
+                "Total",
+                "Granted",
+                "Pending",
+                "Lapsed",
+                "Revoked/Expired",
+                "Not specified",
+                "Priority (H/M+ Granted or Pending)",
+            ],
+            legal_rows
+        )
+    else:
+        document.add_paragraph(
+            "No legal status information was available from the supplied "
+            "Legal Status data."
+        )
+
+    priority_publications = analytics.get(
+        "legal_status_priority_publications", []
+    )
+    if priority_publications:
+        document.add_heading("Priority Publications", level=3)
+        _add_dataframe_style_table(
+            document,
+            ["Publication", "Country", "Rating", "Legal Status"],
+            [
+                [
+                    entry["publication_number"],
+                    entry["country_code"],
+                    entry["relevance"],
+                    entry["legal_status"].title(),
+                ]
+                for entry in priority_publications
+            ]
+        )
+
+    document.add_heading("AI-Generated Legal Status Assessments", level=3)
+
+    legal_status_insights = _recommendation_list(
+        recommendations.legal_status_insights
+    )
+
+    if legal_status_insights:
+        for item in legal_status_insights:
+            document.add_heading(
+                f"{item.jurisdiction} ({item.country_code})",
+                level=3
+            )
+            document.add_paragraph(
+                f"Granted: {item.granted_patents} | "
+                f"Pending: {item.pending_patents} | "
+                f"Lapsed: {item.lapsed_patents} | "
+                f"Revoked/Expired: {item.revoked_expired_patents} | "
+                f"Not specified: {item.not_specified_patents}"
+            )
+            document.add_paragraph(f"Analysis: {item.analysis}")
+            document.add_paragraph(
+                f"Recommended action: {item.recommended_action}"
+            )
+            add_publications(item.priority_publication_numbers)
+    else:
+        document.add_paragraph(
+            "No separate AI-generated legal status assessments were identified."
+        )
 
     # 4. Decision & Reporting
     document.add_heading("4. DECISION & REPORTING", level=1)
@@ -1990,6 +2352,110 @@ def _render_notice(text):
         f"padding:12px 16px; margin:12px 0 24px 0; "
         f"color:#4a3b00; font-size:0.92rem;'>"
         f"{text}</div>",
+        unsafe_allow_html=True,
+    )
+
+
+# ------------------------------------------------------------
+# WHITE-BACKGROUND CHART / TABLE HELPERS
+# ------------------------------------------------------------
+
+CHART_TEXT = "#10243c"
+CHART_GRID = "#E2E5E9"
+
+
+def _render_stacked_horizontal_bar(data, colors, x_title, text_colors=None):
+    """
+    White-background stacked horizontal bar chart (Plotly).
+
+    data   : DataFrame, index = category (e.g. country), columns = series
+    colors : one colour per column, in column order
+    """
+    import plotly.graph_objects as go
+
+    data = data.copy()
+    data["_total"] = data.sum(axis=1)
+    data = data.sort_values("_total", ascending=False)
+    totals = data.pop("_total")
+
+    categories = list(data.index)
+    max_total = max(int(totals.max()), 1) if len(totals) else 1
+    text_colors = text_colors or ["#FFFFFF"] * len(colors)
+
+    figure = go.Figure()
+
+    for column, color, text_color in zip(data.columns, colors, text_colors):
+        values = data[column].astype(int).tolist()
+        figure.add_trace(
+            go.Bar(
+                x=values,
+                y=categories,
+                name=column,
+                orientation="h",
+                marker={"color": color, "line": {"color": "#FFFFFF", "width": 2}},
+                text=[str(v) if v > 0 else "" for v in values],
+                textposition="inside",
+                insidetextanchor="middle",
+                textfont={"color": text_color, "size": 14},
+                hovertemplate="%{y}<br>" + column + ": %{x}<extra></extra>",
+            )
+        )
+
+    # Total at the end of each bar.
+    for category, total in zip(categories, totals):
+        figure.add_annotation(
+            x=int(total),
+            y=category,
+            text=f"<b>{int(total)}</b>",
+            showarrow=False,
+            xanchor="left",
+            xshift=8,
+            font={"color": CHART_TEXT, "size": 13},
+        )
+
+    figure.update_layout(
+        barmode="stack",
+        height=max(260, 70 * len(categories) + 130),
+        paper_bgcolor="#FFFFFF",
+        plot_bgcolor="#FFFFFF",
+        font={"color": CHART_TEXT, "size": 13},
+        margin={"l": 10, "r": 30, "t": 50, "b": 40},
+        legend={
+            "orientation": "h",
+            "yanchor": "bottom",
+            "y": 1.02,
+            "xanchor": "left",
+            "x": 0,
+            "font": {"color": CHART_TEXT, "size": 13},
+        },
+        bargap=0.35,
+    )
+    figure.update_xaxes(
+        title={"text": x_title, "font": {"color": CHART_TEXT}},
+        range=[0, max_total * 1.12 + 0.3],
+        dtick=1 if max_total <= 20 else None,
+        gridcolor=CHART_GRID,
+        zeroline=True,
+        zerolinecolor="#B8C0CC",
+        tickfont={"color": CHART_TEXT},
+    )
+    figure.update_yaxes(
+        autorange="reversed",
+        automargin=True,
+        tickfont={"color": CHART_TEXT, "size": 13},
+    )
+
+    st.plotly_chart(figure, use_container_width=True, theme=None)
+
+
+def _render_white_table(rows):
+    """White HTML table (st.dataframe follows the dark Streamlit theme)."""
+    frame = pd.DataFrame(rows)
+    html = frame.to_html(
+        index=False, border=0, classes="ai-table", escape=True
+    ).replace("\n", "")
+    st.markdown(
+        f"<div style='overflow-x:auto'>{html}</div>",
         unsafe_allow_html=True,
     )
 
@@ -2104,6 +2570,8 @@ def _render_executive_summary(
             ]
             if pairs:
                 fig, ax = plt.subplots(figsize=(5.2, chart_height_in))
+                fig.patch.set_facecolor("white")
+                ax.set_facecolor("white")
                 ax.pie(
                     [value for _, value in pairs],
                     labels=[rating for rating, _ in pairs],
@@ -2163,7 +2631,7 @@ def _render_feature_landscape(analytics):
         return
 
     st.subheader("Product Feature Identification")
-    st.dataframe(
+    _render_white_table(
         [
             {
                 "Product Feature": item["product_feature"],
@@ -2174,9 +2642,7 @@ def _render_feature_landscape(analytics):
                 "Total Associated Patents": item["total_patents"],
             }
             for item in features
-        ],
-        use_container_width=True,
-        hide_index=True,
+        ]
     )
 
     st.subheader("Feature-wise Patent Distribution")
@@ -2194,6 +2660,8 @@ def _render_feature_landscape(analytics):
     comparison_fig, comparison_ax = plt.subplots(
         figsize=(8, max(2.5, 0.5 * len(names) + 1))
     )
+    comparison_fig.patch.set_facecolor("white")
+    comparison_ax.set_facecolor("white")
     comparison_ax.barh(names, totals, color="#2474B5")
     comparison_ax.invert_yaxis()
     comparison_ax.xaxis.set_major_locator(MaxNLocator(integer=True))
@@ -2356,26 +2824,6 @@ def _render_portfolio_insights(recommendations, analytics=None):
 
     if analytics and analytics.get("feature_analytics"):
         feature_rows = analytics["feature_analytics"]
-        # st.subheader("Technical Concentration Across Product Features")
-        # labels = [item["display_feature"] for item in feature_rows]
-        # rating_matrix = np.array([
-        #     [item["H"], item["M+"], item["L"], item["NR"]]
-        #     for item in feature_rows
-        # ])
-        # fig, ax = plt.subplots(
-        #     figsize=(8, max(3.5, 0.55 * len(labels) + 1.2))
-        # )
-        # heatmap = ax.imshow(rating_matrix, aspect="auto")
-        # ax.set_yticks(range(len(labels)))
-        # ax.set_yticklabels(labels)
-        # ax.set_xticks(range(4))
-        # ax.set_xticklabels(["H", "M+", "L", "NR"])
-        # ax.set_xlabel("Patent Relevance Rating")
-        # ax.set_title("Feature-wise Patent Relevance Heatmap")
-        # fig.colorbar(heatmap, ax=ax, label="Unique publications")
-        # fig.tight_layout()
-        # st.pyplot(fig, use_container_width=True)
-        # plt.close(fig)
 
         st.subheader("Patent Concentration by Product Feature")
         concentration = sorted(
@@ -2399,7 +2847,19 @@ def _render_portfolio_insights(recommendations, analytics=None):
                 values="Associated Patents",
                 title="Patent Concentration Across Product Features",
             )
-            st.plotly_chart(treemap, use_container_width=True)
+            treemap.update_traces(
+                textinfo="label+value",
+                marker_line_color="#FFFFFF",
+                marker_line_width=2,
+            )
+            treemap.update_layout(
+                paper_bgcolor="#FFFFFF",
+                plot_bgcolor="#FFFFFF",
+                font={"color": CHART_TEXT, "size": 14},
+                title_font={"color": CHART_TEXT},
+                margin={"l": 10, "r": 10, "t": 50, "b": 10},
+            )
+            st.plotly_chart(treemap, use_container_width=True, theme=None)
         except ImportError:
             st.bar_chart({
                 item["display_feature"]: item["total_patents"]
@@ -2426,7 +2886,7 @@ def _render_portfolio_insights(recommendations, analytics=None):
             publications=_recommendation_value(
                 item, "supporting_publication_numbers", []
             ),
-        ) 
+        )
 
 
 def _render_jurisdiction_heatmap(items):
@@ -2504,6 +2964,7 @@ def _render_jurisdiction_heatmap(items):
 
     st.plotly_chart(figure, use_container_width=True, theme=None)
 
+
 def _render_jurisdiction_insights(analytics, recommendations):
     st.title("Jurisdiction Insights")
     st.caption(
@@ -2571,22 +3032,18 @@ def _render_jurisdiction_insights(analytics, recommendations):
             "L / NR": item["lower_concern_patents"],
         }
         for item in items
-    ])
+    ]).set_index("Jurisdiction")
 
-    chart_data = chart_data.set_index("Jurisdiction")
-
-    st.bar_chart(
+    _render_stacked_horizontal_bar(
         chart_data,
-        horizontal=True,
-        color=["#F4512A", "#2474B5"],
-        stack=True,
-        use_container_width=True,
+        colors=["#F4512A", "#2474B5"],
+        x_title="Number of Analyzed Publications",
     )
 
     st.subheader("Jurisdiction-wise Summary")
     _render_jurisdiction_heatmap(items)
 
-    st.dataframe(
+    _render_white_table(
         [
             {
                 "Jurisdiction": item["jurisdiction"],
@@ -2596,9 +3053,7 @@ def _render_jurisdiction_insights(analytics, recommendations):
                 "L / NR": item["lower_concern_patents"],
             }
             for item in items
-        ],
-        use_container_width=True,
-        hide_index=True,
+        ]
     )
 
     st.subheader("Explore a Jurisdiction")
@@ -2717,6 +3172,192 @@ def _render_jurisdiction_insights(analytics, recommendations):
             "No separate AI-generated observation was returned for "
             "this jurisdiction."
         )
+
+
+def _render_legal_status_insights(analytics, recommendations):
+    st.title("Legal Status Insights")
+    st.caption(
+        "Legal status of the analyzed publications, shown for the country "
+        "of each publication number."
+    )
+
+    items = analytics.get("legal_status_analytics", [])
+
+    if not items:
+        st.info(
+            "No legal status information could be extracted. Check whether "
+            "the patent records contain a populated 'Legal Status' column."
+        )
+        return
+
+    overall = analytics.get("legal_status_overall_counts", {})
+    priority_publications = analytics.get(
+        "legal_status_priority_publications", []
+    )
+
+    st.subheader("Legal Status Overview")
+
+    metric_cols = st.columns(6)
+    metric_cols[0].metric(
+        "Countries",
+        analytics.get("legal_status_total_countries", len(items)),
+    )
+
+    for col, category in zip(metric_cols[1:], LEGAL_STATUS_DISPLAY):
+        col.metric(category.title(), overall.get(category, 0))
+
+    if items and overall.get("NOT SPECIFIED", 0) == sum(overall.values()):
+        st.warning(
+            "Every publication has 'Not specified' legal status. The Legal "
+            "Status column is probably not being carried into the results "
+            "records used by AI Recommendations."
+        )
+
+    st.subheader("Legal Status by Country")
+
+    status_chart_data = pd.DataFrame([
+        {
+            "Country": item["jurisdiction"],
+            "Granted": item["legal_status_counts"]["GRANTED"],
+            "Pending": item["legal_status_counts"]["PENDING"],
+            "Lapsed": item["legal_status_counts"]["LAPSED"],
+            "Revoked/Expired": item["legal_status_counts"]["REVOKED/EXPIRED"],
+            "Not specified": item["legal_status_counts"]["NOT SPECIFIED"],
+        }
+        for item in items
+    ]).set_index("Country")
+
+    _render_stacked_horizontal_bar(
+        status_chart_data,
+        colors=["#2E9E6B", "#F5A623", "#8A94A3", "#C0504D", "#AEB7C4"],
+        x_title="Number of Publications",
+        text_colors=["#FFFFFF", "#10243c", "#FFFFFF", "#FFFFFF", "#10243c"],
+    )
+
+    _render_white_table(
+        [
+            {
+                "Country": item["jurisdiction"],
+                "Code": item["country_code"],
+                "Total Publications": item["total_patents"],
+                "Granted": item["legal_status_counts"]["GRANTED"],
+                "Pending": item["legal_status_counts"]["PENDING"],
+                "Lapsed": item["legal_status_counts"]["LAPSED"],
+                "Revoked/Expired": item["legal_status_counts"]["REVOKED/EXPIRED"],
+                "Not specified": item["legal_status_counts"]["NOT SPECIFIED"],
+                "Priority (H/M+ Granted or Pending)": item["priority_patents"],
+            }
+            for item in items
+        ]
+    )
+
+    st.subheader("Priority Publications")
+    st.caption(
+        "H / M+ publications that are Granted or Pending, which are the "
+        "first candidates for status verification and claim-level review."
+    )
+
+    if priority_publications:
+        _render_white_table(
+            [
+                {
+                    "Publication": entry["publication_number"],
+                    "Country": entry["country_code"],
+                    "Rating": entry["relevance"],
+                    "Legal Status": entry["legal_status"].title(),
+                }
+                for entry in priority_publications
+            ]
+        )
+    else:
+        st.info(
+            "No H / M+ publications with a Granted or Pending status were "
+            "identified."
+        )
+
+    st.subheader("Explore a Country")
+
+    selected_code = st.selectbox(
+        "Select a country",
+        options=[item["country_code"] for item in items],
+        format_func=lambda code: next(
+            (
+                f"{item['jurisdiction']} ({code})"
+                for item in items
+                if item["country_code"] == code
+            ),
+            code,
+        ),
+        key="ai_rec_selected_legal_country",
+    )
+
+    selected = next(
+        item for item in items
+        if item["country_code"] == selected_code
+    )
+
+    with st.container(border=True):
+        st.markdown(f"**{selected['jurisdiction']} ({selected_code})**")
+
+        status_cols = st.columns(len(LEGAL_STATUS_DISPLAY))
+        for col, category in zip(status_cols, LEGAL_STATUS_DISPLAY):
+            entries = selected["legal_status_publications"][category]
+            col.markdown(f"**{category.title()} ({len(entries)})**")
+            if entries:
+                for entry in entries:
+                    col.write(
+                        f"- {entry['publication_number']} "
+                        f"({entry['relevance']})"
+                    )
+            else:
+                col.caption("None")
+
+        st.caption("The rating in brackets is the H / M+ / L / NR relevance rating.")
+
+    ai_items = _recommendation_list(recommendations.legal_status_insights)
+
+    selected_insight = next(
+        (
+            item for item in ai_items
+            if _recommendation_value(item, "country_code", "") == selected_code
+        ),
+        None,
+    )
+
+    st.subheader("AI-Generated Legal Status Assessment")
+
+    if selected_insight:
+        with st.container(border=True):
+            st.markdown(
+                f"**{_recommendation_value(selected_insight, 'jurisdiction', selected['jurisdiction'])}**"
+            )
+            st.markdown("**Analysis**")
+            st.write(
+                _recommendation_value(
+                    selected_insight,
+                    "analysis",
+                    "No additional analysis provided.",
+                )
+            )
+            st.markdown("**Recommended Action**")
+            st.write(
+                _recommendation_value(
+                    selected_insight,
+                    "recommended_action",
+                    "No specific action provided.",
+                )
+            )
+            _render_publication_list(
+                _recommendation_value(
+                    selected_insight, "priority_publication_numbers", []
+                )
+            )
+    else:
+        st.info(
+            "No separate AI-generated observation was returned for this "
+            "country."
+        )
+
 
 def _render_strategic_action_plan(recommendations):
     st.title("Strategic Action Plan")
@@ -2838,8 +3479,10 @@ AI_REC_SECTIONS = [
      "These are engineering directions to evaluate, not confirmed design-arounds."),
     ("STRATEGIC INSIGHTS", "Portfolio Insights",
      "Look for recurring technical approaches rather than raw patent counts."),
-     ("STRATEGIC INSIGHTS", "Jurisdiction Insights",
+    ("STRATEGIC INSIGHTS", "Jurisdiction Insights",
      "Explore the geographic distribution of patent families and analyzed publications."),
+    ("STRATEGIC INSIGHTS", "Legal Status Insights",
+     "Status applies to each publication in its own country and is unverified; confirm on the official register."),
     ("DECISION & REPORTING", "Strategic Action Plan",
      "Actions are grouped by priority so the most important work is clear."),
     ("DECISION & REPORTING", "Final Decision",
@@ -2853,8 +3496,9 @@ AI_REC_SHORT_LABELS = [
     "Design Alternatives",
     "Portfolio Insights",
     "Jurisdiction Insights",
+    "Legal Status Insights",
     "Strategic Action Plan",
-    "Plan Ahead",
+    "Final Decision",
 ]
 
 AI_REC_CSS = """
@@ -2871,6 +3515,15 @@ AI_REC_CSS = """
     font-size:0.9rem; color:#4a3b00;}
 .ai-keypoint b {background:#F5A623; color:#fff; border-radius:4px;
     padding:2px 8px; margin-right:10px; font-size:0.75rem;}
+
+/* white tables (replace the dark st.dataframe) */
+.ai-table {width:100%; border-collapse:collapse; background:#FFFFFF;
+    color:#10243c; font-size:0.88rem; border:1px solid #E2E5E9;}
+.ai-table th {background:#10243c; color:#FFFFFF; padding:9px 12px;
+    text-align:left; font-weight:600;}
+.ai-table td {padding:8px 12px; border-bottom:1px solid #E2E5E9;
+    background:#FFFFFF; color:#10243c;}
+.ai-table tr:nth-child(even) td {background:#F7F9FB;}
 
 /* metric cards: white card with readable dark text */
 div[data-testid="stMetric"] {background:#FFFFFF;
@@ -2932,9 +3585,6 @@ div[data-testid="stMainBlockContainer"],
 section.main .block-container {
     padding-top: 3.2rem !important;
 }
-
-/* compact navigation panel: every section visible without scrolling */
-
 
 /* Sticky AI Recommendations navigation panel */
 .st-key-ai_rec_navbox {
@@ -3048,8 +3698,8 @@ def render_ai_recommendations_page(
         return
 
     # Generate once per source dataset; moving between sections reuses it.
-    # Include Family Members and assessment/evidence fields so edits to
-    # jurisdiction data cannot reuse a stale recommendations bundle.
+    # Include Family Members, legal status and assessment/evidence fields so
+    # edits to jurisdiction data cannot reuse a stale recommendations bundle.
     signature_data = []
 
     for record in results:
@@ -3064,6 +3714,7 @@ def render_ai_recommendations_page(
             "family_members": _get_patent_field(
                 record, "Family Members", ""
             ),
+            "legal_status": _get_legal_status(record),
             "comparison": _get_value(record, "comparison", []),
         })
 
@@ -3083,7 +3734,12 @@ def render_ai_recommendations_page(
     ).hexdigest()
 
     bundle = st.session_state.get("ai_recommendations_bundle")
-    if bundle is None or bundle.get("source_signature") != signature:
+    if (
+        bundle is None
+        or bundle.get("source_signature") != signature
+        # Rebuild bundles created before legal status analytics existed.
+        or "legal_status_analytics" not in bundle.get("analytics", {})
+    ):
         with st.spinner(
             "Analyzing the approved patent portfolio and generating recommendations..."
         ):
@@ -3208,6 +3864,9 @@ def render_ai_recommendations_page(
                 recommendations, analytics
             ),
             lambda: _render_jurisdiction_insights(
+                analytics, recommendations
+            ),
+            lambda: _render_legal_status_insights(
                 analytics, recommendations
             ),
             lambda: _render_strategic_action_plan(recommendations),

@@ -11,7 +11,8 @@ class RelevanceState(TypedDict) :
     abstract  : str
     independent_claims : str
     all_claims    : str
-    family_members : str 
+    family_members : str
+    legal_status   : str
 
     # Extracted primary and secondary features
     primary_product_features : list[str]
