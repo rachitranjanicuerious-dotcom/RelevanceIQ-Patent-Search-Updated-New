@@ -13,8 +13,9 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from langchain_core.messages import (
     HumanMessage,
-    SystemMessage
+    SystemMessage 
 )
+
 import plotly.express as px
 import pandas as pd
 from langchain_core.output_parsers import PydanticOutputParser
@@ -105,6 +106,35 @@ class AIRecommendationsOutput(BaseModel):
 
 ai_recommendations_parser = PydanticOutputParser(
     pydantic_object=AIRecommendationsOutput
+)
+
+# ----------------- schemas for claim charts ------------------
+
+class ClaimChartRow(BaseModel):
+    product_feature: str
+    claim_element: str
+    correspondence: Literal["Strong", "Partial", "Weak"]
+    explanation: str
+
+class ClaimChartPatent(BaseModel):
+    claim_number: str
+    claim_type: str = ""
+    depends_on: str = ""
+    rows: list[ClaimChartRow] = Field(default_factory=list)
+    note: str = ""
+
+
+claim_chart_parser = PydanticOutputParser(
+    pydantic_object=ClaimChartPatent
+)
+
+
+class ClaimChartSelection(BaseModel):
+    publication_numbers: list[str]
+
+
+claim_chart_selection_parser = PydanticOutputParser(
+    pydantic_object=ClaimChartSelection
 )
 
 # ----------------- schemas for feature consolidation------------------
@@ -1360,6 +1390,414 @@ def calculate_legal_status_analytics(patent_results):
 
 
 # ============================================================
+# 6.9 CLAIM CHART
+# ============================================================
+
+# Maximum number of publications shown in the claim chart.
+CLAIM_CHART_MAX_PATENTS = 5
+
+# Field names (case/punctuation-insensitive) that may hold ALL claims.
+ALL_CLAIMS_FIELDS = (
+    "Claims",
+    "All Claims",
+    "Claim Text",
+    "Claim Set",
+)
+
+# Field names that may hold the INDEPENDENT claims.
+INDEPENDENT_CLAIMS_FIELDS = (
+    "Independent Claims",
+    "Independent Claim",
+    "First Claim",
+    "Claim 1",
+)
+
+# Claim text sent to the LLM per section and patent (characters).
+CLAIM_TEXT_LIMIT = 30000
+
+
+def _first_claim_field(record, fields):
+    """Return the text of the first populated field in `fields`."""
+    for field in fields:
+        value = _get_value(record, field, None)
+        if value is None:
+            continue
+
+        try:
+            if not isinstance(value, (list, tuple, set, dict)) and pd.isna(value):
+                continue
+        except (TypeError, ValueError):
+            pass
+
+        if isinstance(value, dict):
+            text = "\n".join(f"{k}: {v}" for k, v in value.items())
+        elif isinstance(value, (list, tuple, set)):
+            text = "\n".join(str(item) for item in value)
+        else:
+            text = str(value)
+
+        text = text.strip()
+        if text:
+            return text
+
+    return ""
+
+
+def _get_claim_sections(record):
+    """
+    Return the claim text of a patent record as
+    {"all": all claims text, "independent": independent claims text}.
+    Either may be empty.
+    """
+    if record is None:
+        return {"all": "", "independent": ""}
+
+    return {
+        "all": _first_claim_field(record, ALL_CLAIMS_FIELDS),
+        "independent": _first_claim_field(record, INDEPENDENT_CLAIMS_FIELDS),
+    }
+
+
+def _get_claims_text(record):
+    """All supplied claim text (all claims + independent claims) as one string."""
+    sections = _get_claim_sections(record)
+    return "\n\n".join(
+        text for text in (sections["all"], sections["independent"]) if text
+    )
+
+
+def _describe_claim(chart):
+    """Readable label such as 'Claim 5 (dependent, on claim 1)'."""
+    number = str(chart.get("claim_number") or "").strip()
+
+    if not number or number.lower().startswith("not"):
+        return number or "Not specified"
+
+    label = number if number.lower().startswith("claim") else f"Claim {number}"
+
+    claim_type = str(chart.get("claim_type") or "").strip().lower()
+    depends_on = str(chart.get("depends_on") or "").strip()
+
+    if claim_type.startswith("dep"):
+        detail = "dependent"
+        if depends_on:
+            detail += f", on claim {depends_on.lower().replace('claim', '').strip()}"
+        return f"{label} ({detail})"
+    if claim_type.startswith("ind"):
+        return f"{label} (independent)"
+    return label
+
+
+def select_claim_chart_publications(
+    analytics,
+    product_description,
+    max_patents=CLAIM_CHART_MAX_PATENTS,
+):
+    """
+    Choose the publications to chart.
+
+    - If there are H-rated publications, the pool is the H-rated ones.
+      Otherwise the pool is every analyzed publication.
+    - If the pool has no more than max_patents publications, all of them
+      are charted.
+    - If the pool is larger, the LLM chooses the max_patents publications
+      closest to the product description. Confidence scores are not used.
+    """
+    rank = {"H": 0, "M+": 1, "L": 2, "NR": 3}
+
+    features_by_publication = defaultdict(list)
+    for feature in analytics["feature_analytics"]:
+        for publication in feature["all_publication_numbers"]:
+            features_by_publication[publication].append(
+                feature["product_feature"]
+            )
+
+    patents = analytics["patent_records"]
+    h_patents = [p for p in patents if p["relevance"] == "H"]
+    pool = h_patents if h_patents else patents
+
+    # Deterministic order (rating, then number of mapped features); used
+    # for small pools and as the fallback when the LLM choice is unusable.
+    fallback_order = sorted(
+        pool,
+        key=lambda p: (
+            rank.get(p["relevance"], 4),
+            -len(features_by_publication[p["publication_number"]]),
+        ),
+    )
+
+    if len(pool) <= max_patents:
+        return fallback_order
+
+    candidates = [
+        {
+            "publication_number": p["publication_number"],
+            "title": p.get("title", ""),
+            "rating": p["relevance"],
+            "rationale": str(p.get("rationale", "") or "")[:600],
+            "matched_product_features": features_by_publication[
+                p["publication_number"]
+            ],
+        }
+        for p in pool
+    ]
+
+    prompt = f"""
+You are a senior patent analyst. From the candidate publications below,
+choose the {max_patents} whose technical content is closest to the
+product description.
+
+PRODUCT DESCRIPTION
+{product_description}
+
+CANDIDATE PUBLICATIONS
+{json.dumps(candidates, indent=2, default=str)}
+
+RULES
+- Judge technical closeness to the product description (the technology,
+  components and mechanisms described), not wording similarity.
+- Return exactly {max_patents} publication numbers, closest first.
+- Copy each publication number exactly as supplied. Do not invent any.
+
+{claim_chart_selection_parser.get_format_instructions()}
+"""
+
+    chosen_numbers = []
+    try:
+        response = llm.invoke([HumanMessage(content=prompt)])
+        parsed = claim_chart_selection_parser.parse(response.content)
+        chosen_numbers = parsed.publication_numbers
+    except Exception as exc:
+        print("Claim chart publication selection failed:", exc)
+
+    by_number = {p["publication_number"]: p for p in pool}
+    selected = []
+    seen = set()
+
+    for number in chosen_numbers:
+        key = str(number).strip()
+        if key in by_number and key not in seen:
+            selected.append(by_number[key])
+            seen.add(key)
+
+    # Top up from the deterministic order if the LLM returned too few
+    # valid publication numbers.
+    for patent in fallback_order:
+        if len(selected) >= max_patents:
+            break
+        if patent["publication_number"] not in seen:
+            selected.append(patent)
+            seen.add(patent["publication_number"])
+
+    return selected[:max_patents]
+
+
+def _normalize_claim_text(text):
+    return re.sub(r"\s+", " ", str(text or "")).strip().lower()
+
+
+def generate_claim_charts(patent_results, analytics, product_description):
+    """
+    Build one claim chart per selected publication.
+
+    For each publication, the single claim closest to the product
+    description is chosen, and each product feature that has a
+    corresponding part in that claim is mapped to that part of the claim.
+    Product features with no corresponding claim part are left out.
+    """
+    selected = select_claim_chart_publications(
+        analytics, product_description
+    )
+    if not selected:
+        return []
+
+    records = {}
+    for record in patent_results or []:
+        publication = str(
+            _get_value(record, "publication_number", "") or ""
+        ).strip()
+        if publication and publication not in records:
+            records[publication] = record
+
+    canonical_features = analytics.get("canonical_features", [])
+    canonical_order = {
+        canonicalize_product_feature(label): index
+        for index, label in enumerate(canonical_features)
+    }
+    canonical_lookup = {
+        canonicalize_product_feature(label): label
+        for label in canonical_features
+    }
+
+    charts = []
+
+    for patent in selected:
+        publication = patent["publication_number"]
+        claim_sections = _get_claim_sections(records.get(publication))
+        claims_text = _get_claims_text(records.get(publication))
+        claim_text_supplied = bool(claims_text)
+
+        # Earlier feature-level comparison evidence for this patent.
+        evidence = {}
+        for feature in analytics["feature_analytics"]:
+            details = feature["patent_details"].get(publication)
+            if details:
+                evidence[feature["product_feature"]] = details["product_features"]
+
+        if claim_text_supplied:
+            parts = []
+
+            if claim_sections["all"]:
+                parts.append(
+                    "ALL CLAIMS OF THE PATENT (independent and dependent):\n"
+                    + claim_sections["all"][:CLAIM_TEXT_LIMIT]
+                )
+
+            if claim_sections["independent"]:
+                parts.append(
+                    "INDEPENDENT CLAIMS (supplied separately):\n"
+                    + claim_sections["independent"][:CLAIM_TEXT_LIMIT]
+                )
+
+            if claim_sections["all"] and not claim_sections["independent"]:
+                parts.append(
+                    "No separate independent-claims list was supplied. "
+                    "Treat a claim as independent when it does not refer "
+                    "to another claim."
+                )
+            elif claim_sections["independent"] and not claim_sections["all"]:
+                parts.append(
+                    "Only the independent claims were supplied; dependent "
+                    "claims are not available."
+                )
+
+            claim_source = "\n\n".join(parts)
+            claim_rule = (
+                "Review every claim supplied, independent and dependent, "
+                "and select the single claim closest to the product "
+                "description. Report its number in claim_number."
+            )
+        else:
+            claim_source = (
+                "The claim text was not supplied. Use the patent features "
+                "recorded in the earlier comparison evidence below as the "
+                "only source of claim wording."
+            )
+            claim_rule = (
+                "Because no claim text was supplied, set claim_number to "
+                "\"Not specified\", claim_type to \"Not specified\", and use "
+                "only wording from the patent_feature fields of the earlier "
+                "comparison evidence."
+            )
+
+        prompt = f"""
+You are a senior patent analyst preparing a claim chart for RelevanceIQ.
+
+PRODUCT DESCRIPTION
+{product_description}
+
+PRODUCT FEATURES (use these exact labels in product_feature)
+{json.dumps(canonical_features, indent=2)}
+
+PATENT
+Publication number: {publication}
+Title: {patent.get('title', '')}
+Relevance rating: {patent['relevance']}
+Rationale: {patent.get('rationale', '')}
+
+{claim_source}
+
+EARLIER FEATURE-LEVEL COMPARISON EVIDENCE
+{json.dumps(evidence, indent=2, default=str)}
+
+RULES
+1. {claim_rule}
+2. Chart ONE claim only. A dependent claim includes every limitation of
+   the claim(s) it depends on, so if the closest claim is dependent, claim
+   parts may be taken from that claim and from the claim(s) it depends on:
+   together they form that one claim. Never combine limitations from claims
+   outside that claim's own dependency chain.
+   Set claim_type to "Independent" or "Dependent". For a dependent claim,
+   set depends_on to the claim number(s) it depends on; otherwise leave it
+   empty.
+3. For every product feature that has a corresponding part in that claim,
+   add one row. Skip product features with no corresponding claim part.
+   Do not add empty or speculative rows.
+4. claim_element must be copied VERBATIM from the claim, and must be only
+   the related part (a limitation or phrase), not the whole claim.
+5. correspondence: "Strong" when the claim part clearly covers the product
+   feature as described, "Partial" when it covers only some aspects, and
+   "Weak" when the relation is general or indirect.
+6. explanation: one or two sentences on the technical link between the
+   product feature and the claim part. Use only the supplied information.
+7. Do not state or imply that the product infringes. This is a technical
+   screening comparison.
+8. If no part of any claim corresponds to any product feature, return an
+   empty rows list and explain briefly in note.
+
+{claim_chart_parser.get_format_instructions()}
+"""
+
+        try:
+            response = llm.invoke([HumanMessage(content=prompt)])
+            parsed = claim_chart_parser.parse(response.content)
+        except Exception as exc:
+            print(f"Claim chart generation failed for {publication}:", exc)
+            charts.append({
+                "publication_number": publication,
+                "title": patent.get("title", ""),
+                "relevance": patent["relevance"],
+                "claim_number": "Not available",
+                "claim_type": "",
+                "depends_on": "",
+                "claim_text_supplied": claim_text_supplied,
+                "rows": [],
+                "note": "The claim chart could not be generated for this publication.",
+            })
+            continue
+
+        normalized_claims = _normalize_claim_text(claims_text)
+
+        rows = []
+        for row in parsed.rows:
+            key = canonicalize_product_feature(row.product_feature)
+            feature_label = canonical_lookup.get(key, row.product_feature)
+            element = row.claim_element.strip()
+
+            if claim_text_supplied:
+                verified = _normalize_claim_text(element) in normalized_claims
+            else:
+                verified = False
+
+            rows.append({
+                "product_feature": feature_label,
+                "claim_element": element,
+                "correspondence": row.correspondence,
+                "explanation": row.explanation.strip(),
+                "verified": verified,
+                "_order": canonical_order.get(key, len(canonical_order)),
+            })
+
+        rows.sort(key=lambda item: item["_order"])
+        for row in rows:
+            row.pop("_order", None)
+
+        charts.append({
+            "publication_number": publication,
+            "title": patent.get("title", ""),
+            "relevance": patent["relevance"],
+            "claim_number": parsed.claim_number or "Not specified",
+            "claim_type": parsed.claim_type,
+            "depends_on": parsed.depends_on,
+            "claim_text_supplied": claim_text_supplied,
+            "rows": rows,
+            "note": parsed.note,
+        })
+
+    return charts
+
+
+# ============================================================
 # 6.10 GENERATE AI GENERATED RECOMMENDATIONS USING LLM
 # ============================================================
 
@@ -1701,6 +2139,15 @@ Return valid JSON only and follow this schema exactly:
     analytics["legal_status_priority_publications"] = (
         legal_status_analytics["legal_status_priority_publications"]
     )
+
+    # Claim charts must never block the rest of the report if they fail.
+    try:
+        analytics["claim_charts"] = generate_claim_charts(
+            patent_results, analytics, product_description
+        )
+    except Exception as exc:
+        print("Claim chart generation failed:", exc)
+        analytics["claim_charts"] = []
 
     return analytics, recommendations
 
@@ -2044,6 +2491,53 @@ def generate_ai_recommendations_report(
             add_publications(item.supporting_publication_numbers)
     else:
         document.add_paragraph("No critical product features were identified from the available evidence.")
+
+    document.add_heading("2.3 Claim Chart", level=2)
+    document.add_paragraph(
+        "For each selected publication, the single claim closest to the "
+        "product description is compared with the product features. Only the "
+        "part of the claim that corresponds to each product feature is shown. "
+        "This is a technical screening comparison, not a finding of "
+        "infringement."
+    )
+    claim_charts = analytics.get("claim_charts", [])
+    if claim_charts:
+        for chart in claim_charts:
+            document.add_heading(
+                f"{chart['publication_number']} (Rating: {chart['relevance']})",
+                level=3
+            )
+            if chart.get("title"):
+                document.add_paragraph(f"Title: {chart['title']}")
+            document.add_paragraph(f"Closest claim: {_describe_claim(chart)}")
+            if not chart.get("claim_text_supplied"):
+                document.add_paragraph(
+                    "Claim text was not supplied; claim parts are taken from "
+                    "the earlier claim-comparison evidence."
+                )
+            if chart["rows"]:
+                _add_dataframe_style_table(
+                    document,
+                    ["Product Feature", "Related Claim Part", "Match", "Explanation"],
+                    [
+                        [
+                            row["product_feature"],
+                            row["claim_element"]
+                            + ("" if row.get("verified") or not chart.get("claim_text_supplied")
+                               else " [not matched verbatim]"),
+                            row["correspondence"],
+                            row["explanation"],
+                        ]
+                        for row in chart["rows"]
+                    ]
+                )
+            else:
+                document.add_paragraph(
+                    chart.get("note")
+                    or "No claim part corresponding to a product feature was identified."
+                )
+    else:
+        document.add_paragraph("No claim chart could be generated from the available data.")
 
     # 3. Strategic Insights
     document.add_heading("3. STRATEGIC INSIGHTS", level=1)
@@ -2769,6 +3263,85 @@ def _render_critical_features(recommendations):
         )
 
 
+def _render_claim_charts(analytics):
+    st.title("Claim Chart")
+    st.caption(
+        "For each selected publication, the claim closest to the product "
+        "description is compared with the product features. Only the part of "
+        "the claim that corresponds to each feature is shown."
+    )
+
+    charts = analytics.get("claim_charts", [])
+    if not charts:
+        st.info("No claim chart could be generated from the available data.")
+        return
+
+    if all(chart["relevance"] == "H" for chart in charts):
+        basis = (
+            "H-rated publications. If there are more than "
+            f"{CLAIM_CHART_MAX_PATENTS}, the {CLAIM_CHART_MAX_PATENTS} "
+            "closest to the product description are chosen by the AI."
+        )
+    else:
+        basis = (
+            "No H-rated publications were available, so the "
+            f"{len(charts)} publications closest to the product description, "
+            "as chosen by the AI, are charted."
+        )
+
+    # _render_notice(
+    #     f"Selection: {basis} This is a technical screening comparison, not a "
+    #     "finding of infringement."
+    # )
+
+    for chart in charts:
+        with st.container(border=True):
+            st.subheader(chart["publication_number"])
+            if chart.get("title"):
+                st.write(chart["title"])
+            st.caption(
+                f"Rating: {chart['relevance']} | "
+                f"Closest claim: {_describe_claim(chart)}"
+            )
+
+            if not chart.get("claim_text_supplied"):
+                st.caption(
+                    "Claim text was not supplied for this publication; the "
+                    "claim parts come from the earlier claim-comparison "
+                    "evidence."
+                )
+
+            if chart["rows"]:
+                _render_white_table(
+                    [
+                        {
+                            "Product Feature": row["product_feature"],
+                            "Related Claim Part": (
+                                row["claim_element"]
+                                if row.get("verified") or not chart.get("claim_text_supplied")
+                                else "⚠ " + row["claim_element"]
+                            ),
+                            "Match": row["correspondence"],
+                            "Explanation": row["explanation"],
+                        }
+                        for row in chart["rows"]
+                    ]
+                )
+                if any(
+                    not row.get("verified")
+                    for row in chart["rows"]
+                ) and chart.get("claim_text_supplied"):
+                    st.caption(
+                        "⚠ This claim part could not be matched word-for-word "
+                        "to the supplied claim text. Check it against the claim."
+                    )
+            else:
+                st.info(
+                    chart.get("note")
+                    or "No claim part corresponding to a product feature was identified."
+                )
+
+
 def _render_design_alternatives(recommendations):
     st.title("Design Alternatives")
     st.caption(
@@ -3475,6 +4048,8 @@ AI_REC_SECTIONS = [
      "Feature-level counts overlap; one patent can map to several features."),
     ("TECHNICAL ANALYSIS", "Critical Features & Priorities",
      "Priority reflects technical importance and claim-level evidence, not patent counts alone."),
+    ("TECHNICAL ANALYSIS", "Claim Chart",
+     "Each row maps a product feature to the related part of the closest claim; this is not an infringement finding."),
     ("STRATEGIC INSIGHTS", "Design Alternatives",
      "These are engineering directions to evaluate, not confirmed design-arounds."),
     ("STRATEGIC INSIGHTS", "Portfolio Insights",
@@ -3493,6 +4068,7 @@ AI_REC_SHORT_LABELS = [
     "Executive Summary",
     "Feature Landscape",
     "Critical Features",
+    "Claim Chart",
     "Design Alternatives",
     "Portfolio Insights",
     "Jurisdiction Insights",
@@ -3715,6 +4291,7 @@ def render_ai_recommendations_page(
                 record, "Family Members", ""
             ),
             "legal_status": _get_legal_status(record),
+            "claims": _get_claims_text(record),
             "comparison": _get_value(record, "comparison", []),
         })
 
@@ -3739,6 +4316,7 @@ def render_ai_recommendations_page(
         or bundle.get("source_signature") != signature
         # Rebuild bundles created before legal status analytics existed.
         or "legal_status_analytics" not in bundle.get("analytics", {})
+        or "claim_charts" not in bundle.get("analytics", {})
     ):
         with st.spinner(
             "Analyzing the approved patent portfolio and generating recommendations..."
@@ -3859,6 +4437,7 @@ def render_ai_recommendations_page(
             ),
             lambda: _render_feature_landscape(analytics),
             lambda: _render_critical_features(recommendations),
+            lambda: _render_claim_charts(analytics),
             lambda: _render_design_alternatives(recommendations),
             lambda: _render_portfolio_insights(
                 recommendations, analytics
