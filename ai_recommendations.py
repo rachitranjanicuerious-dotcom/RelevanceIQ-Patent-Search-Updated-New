@@ -26,7 +26,8 @@ from docx.shared import (
     RGBColor
 )
 
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
+from html import escape as html_escape
 from docx.enum.table import (
     WD_TABLE_ALIGNMENT,
     WD_CELL_VERTICAL_ALIGNMENT
@@ -1595,6 +1596,7 @@ RULES
 def _normalize_claim_text(text):
     return re.sub(r"\s+", " ", str(text or "")).strip().lower()
 
+
 def _extract_claim_by_number(claims_text, claim_number):
     """
     Extract the complete original claim identified by claim_number.
@@ -1707,217 +1709,6 @@ def _highlight_claim_html(full_claim, claim_element):
     )
 
     return rendered, True
-
-
-# def _render_claim_chart_html_table(rows):
-#     """
-#     Render the Claim Chart with the complete original claim in the
-#     Related Claim column and the matched limitation highlighted.
-#     """
-
-#     header_html = """
-#     <thead>
-#         <tr>
-#             <th>Product Feature</th>
-#             <th>Related Claim</th>
-#             <th>Match</th>
-#             <th>Explanation</th>
-#         </tr>
-#     </thead>
-#     """
-
-#     body_rows = []
-
-#     for row in rows:
-
-#         full_claim = row.get("full_claim_text", "")
-#         claim_element = row.get("claim_element", "")
-
-#         if full_claim:
-#             claim_html, highlighted = _highlight_claim_html(
-#                 full_claim,
-#                 claim_element
-#             )
-
-#             if not highlighted:
-#                 claim_html = (
-#                     '<span style="color:#C0392B;font-weight:700;">'
-#                     "⚠ Relevant passage not verified</span><br>"
-#                     + claim_html
-#                 )
-#         else:
-#             claim_html = (
-#                 '<span style="color:#C0392B;font-weight:700;">'
-#                 "Original full claim text unavailable.</span><br>"
-#                 + html.escape(claim_element)
-#             )
-
-#         body_rows.append(
-#             f"""
-#             <tr>
-#                 <td>{html.escape(str(row.get("product_feature", "")))}</td>
-#                 <td style="min-width:400px; white-space:pre-wrap;
-#                            line-height:1.6;">{claim_html}</td>
-#                 <td>{html.escape(str(row.get("correspondence", "")))}</td>
-#                 <td>{html.escape(str(row.get("explanation", "")))}</td>
-#             </tr>
-#             """
-#         )
-
-#     table_html = f"""
-#     <div style="width:100%; overflow-x:auto;">
-#         <table style="
-#             width:100%;
-#             border-collapse:collapse;
-#             font-size:13px;
-#             color:#071426;
-#             background:#FFFFFF;
-#         ">
-#             {header_html}
-#             <tbody>
-#                 {''.join(body_rows)}
-#             </tbody>
-#         </table>
-#     </div>
-
-#     <style>
-#         table th {{
-#             background-color:#071426;
-#             color:#FFFFFF;
-#             text-align:left;
-#             padding:12px;
-#             border:1px solid #D9DEE7;
-#         }}
-
-#         table td {{
-#             padding:12px;
-#             border:1px solid #D9DEE7;
-#             vertical-align:top;
-#         }}
-
-#         table tbody tr:nth-child(even) {{
-#             background-color:#F5F7FA;
-#         }}
-#     </style>
-#     """
-
-#     # st.markdown(table_html, unsafe_allow_html=True)
-#     st.markdown(
-#     html_table,
-#     unsafe_allow_html=True
-# )
-
-
-# def _render_claim_chart_html_table(rows):
-#     """
-#     Render the Claim Chart with the complete original claim in the
-#     Related Claim column and the matched limitation highlighted.
-#     """
-
-#     header_html = """ 
-#     <thead>
-#         <tr> 
-#             <th>Product Feature</th>
-#             <th>Related Claim</th>
-#             <th>Match</th>
-#             <th>Explanation</th>
-#         </tr>
-#     </thead>
-#     """
-
-#     body_rows = []
-
-#     for row in rows:
-
-#         full_claim = row.get("full_claim_text", "")
-#         claim_element = row.get("claim_element", "")
-
-#         if full_claim:
-
-#             claim_html, highlighted = _highlight_claim_html(
-#                 full_claim,
-#                 claim_element
-#             )
-
-#             if not highlighted:
-#                 claim_html = (
-#                     '<span style="color:#C0392B;font-weight:700;">'
-#                     "⚠ Relevant passage not verified</span><br>"
-#                     + claim_html
-#                 )
-
-#         else:
-#             claim_html = (
-#                 '<span style="color:#C0392B;font-weight:700;">'
-#                 "Original full claim text unavailable.</span><br>"
-#                 + html.escape(str(claim_element))
-#             )
-
-#         body_rows.append(
-#             f"""
-#             <tr>
-#                 <td>{html.escape(str(row.get("product_feature", "")))}</td>
-
-#                 <td style="min-width:400px; white-space:pre-wrap;
-#                            line-height:1.6;">
-#                     {claim_html}
-#                 </td>
-
-#                 <td>{html.escape(str(row.get("correspondence", "")))}</td>
-
-#                 <td>{html.escape(str(row.get("explanation", "")))}</td>
-#             </tr>
-#             """
-#         )
-
-#     table_html = f"""
-#     <div style="width:100%; overflow-x:auto;">
-
-#         <table style="
-#             width:100%;
-#             border-collapse:collapse;
-#             font-size:13px;
-#             color:#071426;
-#             background:#FFFFFF;
-#         ">
-
-#             {header_html}
-
-#             <tbody>
-#                 {''.join(body_rows)}
-#             </tbody>
-
-#         </table>
-
-#     </div>
-
-#     <style>
-#         table th {{
-#             background-color:#071426;
-#             color:#FFFFFF;
-#             text-align:left;
-#             padding:12px;
-#             border:1px solid #D9DEE7;
-#         }}
-
-#         table td {{
-#             padding:12px;
-#             border:1px solid #D9DEE7;
-#             vertical-align:top;
-#         }}
-
-#         table tbody tr:nth-child(even) {{
-#             background-color:#F5F7FA;
-#         }}
-#     </style>
-#     """
-
-#     # Render HTML as an actual table in Streamlit
-#     st.markdown(
-#         table_html,
-#         unsafe_allow_html=True
-#     )
-
 
 
 def _render_claim_chart_html_table(rows):
@@ -2095,7 +1886,7 @@ def _add_claim_chart_docx_table(document, rows):
 
                 highlighted_run = paragraph.add_run(matched)
                 highlighted_run.bold = True
-                highlighted_run.font.highlight_color = 7
+                highlighted_run.font.highlight_color = WD_COLOR_INDEX.YELLOW
 
                 paragraph.add_run(after)
 
@@ -2115,7 +1906,7 @@ def _add_claim_chart_docx_table(document, rows):
             warning_run.bold = True
             warning_run.font.color.rgb = RGBColor(192, 57, 43)
 
-            paragraph.add_run(claim_element) 
+            paragraph.add_run(claim_element)
 
         for cell in cells:
             cell.vertical_alignment = (
@@ -2283,6 +2074,7 @@ RULES
 6. The application will display the complete original claim and highlight
    claim_element within it. Therefore, claim_element must be an exact
    continuous passage from the original claim.
+   
 7. correspondence: "Strong" when the claim part clearly covers the product
    feature as described, "Partial" when it covers only some aspects, and
    "Weak" when the relation is general or indirect.
@@ -2290,8 +2082,7 @@ RULES
    product feature and the claim part. Use only the supplied information.
 9. Do not state or imply that the product infringes. This is a technical
    screening comparison.
-10. If no part of any claim corresponds to any product feature, return an
-   empty rows list and explain briefly in note.
+
 
 {claim_chart_parser.get_format_instructions()}
 """
@@ -2743,14 +2534,6 @@ Return valid JSON only and follow this schema exactly:
 
     analytics["analysis_mode"] = analysis_label or AI_REC_MODE_SYSTEM
 
-    # try:
-    #     analytics["claim_charts"] = generate_claim_charts(
-    #         patent_results, analytics, product_description
-    #     )
-    # except Exception as exc:
-    #     print("Claim chart generation failed:", exc)
-    #     analytics["claim_charts"] = []
-
     # Claim charts are generated only after the user selects patents
     # from the Claim Chart section.
     analytics["claim_charts"] = []
@@ -2784,6 +2567,23 @@ def _format_table_header(table):
                 run.font.color.rgb = RGBColor(255, 255, 255)
 
 
+def _fill_cell_with_segments(cell, segments):
+    """Write [text, highlighted] segments into a table cell (bold + yellow)."""
+    paragraph = cell.paragraphs[0]
+
+    for text, highlighted in segments:
+        lines = str(text).split("\n")
+        for line_index, line in enumerate(lines):
+            if line_index > 0:
+                paragraph.add_run().add_break()
+            if not line:
+                continue
+            run = paragraph.add_run(line)
+            if highlighted:
+                run.font.bold = True
+                run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+
+
 def _add_dataframe_style_table(
     document,
     headers,
@@ -2810,7 +2610,10 @@ def _add_dataframe_style_table(
 
         for index, value in enumerate(row):
 
-            cells[index].text = str(value)
+            if isinstance(value, list):
+                _fill_cell_with_segments(cells[index], value)
+            else:
+                cells[index].text = str(value)
 
             cells[index].vertical_alignment = (
                 WD_CELL_VERTICAL_ALIGNMENT.CENTER
@@ -3103,116 +2906,112 @@ def generate_ai_recommendations_report(
     else:
         document.add_paragraph("No critical product features were identified from the available evidence.")
 
-        document.add_heading("2.3 Claim Chart", level=2)
+    document.add_heading("2.3 Claim Chart", level=2)
 
-        document.add_paragraph(
-            "For each selected publication, the single claim closest to the "
-            "product description is compared with the product features. The "
-            "complete original claim is displayed, and the relevant limitation "
-            "is highlighted in yellow. This is a technical screening comparison, "
-            "not a finding of infringement."
-        )
+    document.add_paragraph(
+        "For each selected publication, the single claim closest to the "
+        "product description is compared with the product features. The "
+        "complete original claim is displayed, and the relevant limitation "
+        "is highlighted in yellow. This is a technical screening comparison, "
+        "not a finding of infringement."
+    )
 
-        claim_charts = analytics.get("claim_charts", [])
+    claim_charts = analytics.get("claim_charts", [])
 
-        if claim_charts:
+    if claim_charts:
 
-            for chart in claim_charts:
+        for chart in claim_charts:
 
-                document.add_heading(
-                    f"{chart['publication_number']} "
-                    f"(Rating: {chart['relevance']})",
-                    level=3
-                )
+            document.add_heading(
+                f"{chart['publication_number']} "
+                f"(Rating: {chart['relevance']})",
+                level=3
+            )
 
-                if chart.get("title"):
+            if chart.get("title"):
+                document.add_paragraph(f"Title: {chart['title']}")
 
-                    document.add_paragraph(
-                        f"Title: {chart['title']}"
-                    )
+            document.add_paragraph(
+                f"Closest claim: {_describe_claim(chart)}"
+            )
+
+            if not chart.get("claim_text_supplied"):
 
                 document.add_paragraph(
-                    f"Closest claim: {_describe_claim(chart)}"
+                    "Original claim text was not supplied. "
+                    "The available claim parts are based on the "
+                    "earlier claim-comparison evidence."
                 )
 
-                if not chart.get("claim_text_supplied"):
+            elif chart.get("rows") and not any(
+                row.get("full_claim_text")
+                for row in chart["rows"]
+            ):
 
-                    document.add_paragraph(
-                        "Original claim text was not supplied. "
-                        "The available claim parts are based on the "
-                        "earlier claim-comparison evidence."
-                    )
+                document.add_paragraph(
+                    "The original claim text was supplied, but the "
+                    "selected complete claim could not be isolated "
+                    "reliably. No reconstructed claim has been displayed."
+                )
 
-                elif chart.get("rows") and not any(
-                    row.get("full_claim_text")
+            if chart.get("rows"):
+
+                _add_claim_chart_docx_table(
+                    document,
+                    chart["rows"]
+                )
+
+                if any(
+                    not row.get("verified")
                     for row in chart["rows"]
                 ):
 
-                    document.add_paragraph(
-                        "The original claim text was supplied, but the "
-                        "selected complete claim could not be isolated "
-                        "reliably. No reconstructed claim has been displayed."
+                    warning = document.add_paragraph()
+
+                    warning_run = warning.add_run(
+                        "Warning: One or more relevant passages could not "
+                        "be verified word-for-word within the selected "
+                        "original claim."
                     )
 
-                if chart.get("rows"):
+                    warning_run.bold = True
+                    warning_run.font.color.rgb = RGBColor(192, 57, 43)
 
-                    _add_claim_chart_docx_table(
-                        document,
-                        chart["rows"]
+            else:
+
+                document.add_paragraph(
+                    chart.get("note")
+                    or (
+                        "No claim part corresponding to a product "
+                        "feature was identified."
                     )
+                )
 
-                    if any(
-                        not row.get("verified")
-                        for row in chart["rows"]
-                    ):
+    else:
 
-                        warning = document.add_paragraph()
-
-                        warning_run = warning.add_run(
-                            "Warning: One or more relevant passages could not "
-                            "be verified word-for-word within the selected "
-                            "original claim."
-                        )
-
-                        warning_run.bold = True
-
-                        warning_run.font.color.rgb = RGBColor(
-                            192, 57, 43
-                        )
-
-                else:
-
-                    document.add_paragraph(
-                        chart.get("note")
-                        or (
-                            "No claim part corresponding to a product "
-                            "feature was identified."
-                        )
-                    )
-
-        else:
-
-            document.add_paragraph(
-                "No claim chart could be generated from the available data."
-            )
-
-        # 3. Strategic Insights
-        document.add_heading("3. STRATEGIC INSIGHTS", level=1)
-        document.add_heading("3.1 Design Alternatives", level=2)
         document.add_paragraph(
-            "The alternatives below are potential engineering directions for evaluation. "
-            "They are not confirmed design-arounds and do not establish non-infringement."
+            "No claim chart has been generated. Select patents in the "
+            "Claim Chart section and click Generate Claim Chart to include "
+            "them in this report."
         )
-        if recommendations.design_alternatives:
-            for index, item in enumerate(recommendations.design_alternatives, start=1):
-                document.add_heading(f"Potential Alternative {index}", level=3)
-                document.add_paragraph(f"Existing approach: {item.existing_approach}")
-                document.add_paragraph(f"Patent-related limitations: {item.patent_limitations}")
-                document.add_paragraph(f"Proposed alternative: {item.alternative_approach}")
-                document.add_paragraph(f"Technical rationale: {item.technical_rationale}")
-                add_publications(item.supporting_publication_numbers)
-        else:
-            document.add_paragraph("No evidence-supported design alternatives were identified.")
+
+    # 3. Strategic Insights
+    document.add_heading("3. STRATEGIC INSIGHTS", level=1)
+    document.add_heading("3.1 Design Alternatives", level=2)
+    document.add_paragraph(
+        "The alternatives below are potential engineering directions for evaluation. "
+        "They are not confirmed design-arounds and do not establish non-infringement."
+    )
+    if recommendations.design_alternatives:
+        for index, item in enumerate(recommendations.design_alternatives, start=1):
+            document.add_heading(f"Potential Alternative {index}", level=3)
+            document.add_paragraph(f"Existing approach: {item.existing_approach}")
+            document.add_paragraph(f"Patent-related limitations: {item.patent_limitations}")
+            document.add_paragraph(f"Proposed alternative: {item.alternative_approach}")
+            document.add_paragraph(f"Technical rationale: {item.technical_rationale}")
+            add_publications(item.supporting_publication_numbers)
+    else:
+        document.add_paragraph("No evidence-supported design alternatives were identified.")
 
     document.add_heading("3.2 Portfolio Insights", level=2)
     if recommendations.portfolio_insights:
@@ -3599,14 +3398,46 @@ def _render_stacked_horizontal_bar(data, colors, x_title, text_colors=None):
     st.plotly_chart(figure, use_container_width=True, theme=None)
 
 
-def _render_white_table(rows):
-    """White HTML table (st.dataframe follows the dark Streamlit theme)."""
+def _cell_html(value):
+    """Escape a plain cell value for the HTML table."""
+    return html_escape(str(value)).replace("$", "&#36;")
+
+
+def _claim_cell_html(segments):
+    """HTML for a claim cell; highlighted segments are bold on yellow."""
+    parts = []
+    for text, highlighted in segments:
+        escaped = _cell_html(text).replace("\n", "<br>")
+        if highlighted:
+            parts.append(
+                "<mark style='background:#FFE08A;color:#10243c;"
+                "font-weight:700;padding:1px 3px;border-radius:3px;'>"
+                + escaped + "</mark>"
+            )
+        else:
+            parts.append(escaped)
+    return "".join(parts)
+
+
+def _render_white_table(rows, html_columns=()):
+    """
+    White HTML table (st.dataframe follows the dark Streamlit theme).
+
+    Cells in `html_columns` hold trusted, already-escaped HTML; every other
+    cell is escaped here.
+    """
     frame = pd.DataFrame(rows)
-    html = frame.to_html(
-        index=False, border=0, classes="ai-table", escape=True
+
+    for column in frame.columns:
+        if column not in html_columns:
+            frame[column] = frame[column].map(_cell_html)
+
+    table_html = frame.to_html(
+        index=False, border=0, classes="ai-table", escape=False
     ).replace("\n", "")
+
     st.markdown(
-        f"<div style='overflow-x:auto'>{html}</div>",
+        f"<div style='overflow-x:auto'>{table_html}</div>",
         unsafe_allow_html=True,
     )
 
@@ -4029,6 +3860,8 @@ def _render_claim_charts(
     # 4. GENERATE CLAIM CHART BUTTON
     # ------------------------------------------------
 
+    generated = False
+
     if st.button(
         "Generate Claim Chart",
         type="primary",
@@ -4064,23 +3897,19 @@ def _render_claim_charts(
                         selected_publications
                     )
 
-                    # Invalidate the cached Word report so the next
-                    # render includes the newly generated claim charts.
-                    bundles = st.session_state.get(
+                    # Invalidate BOTH cached Word files so they are rebuilt
+                    # with the newly generated claim charts.
+                    bundle = st.session_state.get(
                         "ai_recommendations_bundles", {}
-                    )
+                    ).get(analytics.get("analysis_mode"))
 
-                    analysis_mode = analytics.get("analysis_mode")
+                    if bundle is not None:
+                        bundle["report_bytes"] = None
+                        bundle["claim_chart_report_bytes"] = None
 
-                    if analysis_mode in bundles:
-                        bundles[analysis_mode]["report_bytes"] = None
+                    generated = bool(charts)
 
-                    if charts:
-                        st.success(
-                            f"Successfully generated {len(charts)} "
-                            "claim chart(s)."
-                        )
-                    else:
+                    if not charts:
                         st.warning(
                             "No claim charts could be generated "
                             "for the selected publications."
@@ -4091,6 +3920,11 @@ def _render_claim_charts(
                     st.error(
                         f"Claim chart generation failed: {exc}"
                     )
+
+    # The sidebar is drawn before this section, so rerun once. That makes
+    # the "Download Claim Chart DOCX" button appear straight away.
+    if generated:
+        st.rerun()
 
     # ------------------------------------------------
     # 5. DISPLAY GENERATED CLAIM CHARTS
@@ -4151,6 +3985,7 @@ def _render_claim_charts(
                     chart.get("note")
                     or "No corresponding claim limitations were identified."
                 )
+
 
 def _render_design_alternatives(recommendations):
     st.title("Design Alternatives")
@@ -5150,6 +4985,89 @@ def _ai_rec_close():
     st.session_state.show_ai_recommendations = False
 
 
+def generate_claim_chart_docx(analytics):
+    """
+    Generate a standalone Word document containing only the
+    claim charts selected and generated by the user.
+    """
+
+    document = Document()
+
+    document.add_heading("RelevanceIQ | Claim Chart", level=0)
+
+    document.add_paragraph(
+        "Technical screening comparison of selected patent claims "
+        "against the product features. This document is not a "
+        "finding of patent infringement."
+    )
+
+    charts = analytics.get("claim_charts", [])
+
+    if not charts:
+        document.add_paragraph(
+            "No claim charts have been generated."
+        )
+    else:
+
+        for chart in charts:
+
+            document.add_heading(
+                str(chart.get("publication_number", "")),
+                level=1
+            )
+
+            if chart.get("title"):
+                document.add_paragraph(
+                    f"Title: {chart['title']}"
+                )
+
+            document.add_paragraph(
+                f"Rating: {chart.get('relevance', '')}"
+            )
+
+            document.add_paragraph(
+                f"Closest claim: {_describe_claim(chart)}"
+            )
+
+            if not chart.get("claim_text_supplied"):
+                document.add_paragraph(
+                    "Original claim text was not supplied. "
+                    "The available comparison evidence is shown instead."
+                )
+
+            rows = chart.get("rows", [])
+
+            if not rows:
+                document.add_paragraph(
+                    chart.get("note")
+                    or "No corresponding claim limitations were identified."
+                )
+                continue
+
+            _add_claim_chart_docx_table(document, rows)
+
+            if any(not row.get("verified") for row in rows):
+
+                warning = document.add_paragraph()
+
+                warning_run = warning.add_run(
+                    "Warning: One or more relevant passages could not "
+                    "be verified word-for-word within the selected "
+                    "original claim."
+                )
+
+                warning_run.bold = True
+                warning_run.font.color.rgb = RGBColor(192, 57, 43)
+
+            document.add_paragraph()
+
+    output = BytesIO()
+    document.save(output)
+    output.seek(0)
+
+    return output
+
+
 def render_ai_recommendations_page(
     patent_results=None,
     product_description=None,
@@ -5168,9 +5086,6 @@ def render_ai_recommendations_page(
 
     st.markdown(AI_REC_CSS, unsafe_allow_html=True)
 
-    # Category labels (OVERVIEW, TECHNICAL ANALYSIS, ...) are drawn as a
-    # ::before label on the first button of each group, so they always take
-    # up real space and can never be overlapped by the buttons.
     _label_css = []
     _seen = None
     for _i, (_cat, _n, _k) in enumerate(AI_REC_SECTIONS):
@@ -5228,10 +5143,6 @@ def render_ai_recommendations_page(
                 "rating and are excluded from this view."
             )
 
-    # Generate once per source dataset and analysis type; moving between
-    # sections or switching back reuses the stored bundle.
-    # Include Family Members, legal status, claims and assessment/evidence
-    # fields so edits cannot reuse a stale recommendations bundle.
     signature_data = []
 
     for record in mode_results:
@@ -5295,16 +5206,19 @@ def render_ai_recommendations_page(
             "recommendations": recommendations,
             "source_signature": signature,
             "report_bytes": None,
+            "claim_chart_report_bytes": None,
         }
         bundles[analysis_mode] = bundle
 
     analytics = bundle["analytics"]
     recommendations = bundle["recommendations"]
 
+    analytics.setdefault("claim_charts", [])
+    bundle.setdefault("claim_chart_report_bytes", None)
+
     idx = st.session_state.setdefault("ai_rec_idx", 0)
     idx = max(0, min(idx, len(AI_REC_SECTIONS) - 1))
     category, title, key_point = AI_REC_SECTIONS[idx]
-
 
     # ---------------- LEFT: navigation ----------------
     with nav_col:
@@ -5320,6 +5234,7 @@ def render_ai_recommendations_page(
                 key="ai_rec_back",
                 on_click=_ai_rec_close,
             )
+
             st.markdown(
                 "<div class='ai-nav-title'>AI RECOMMENDATIONS</div>",
                 unsafe_allow_html=True,
@@ -5339,7 +5254,14 @@ def render_ai_recommendations_page(
                 bundles.pop(analysis_mode, None)
                 st.rerun()
 
-            # Build the Word report once and cache it in the bundle.
+            # ---------------- DOWNLOADS (end of sidebar) ----------------
+            st.markdown(
+                "<hr class='ai-nav-hr'>"
+                "<div class='ai-nav-title'>DOWNLOADS</div>",
+                unsafe_allow_html=True,
+            )
+
+            # Full recommendations report (built once, cached in the bundle).
             if bundle["report_bytes"] is None:
                 try:
                     bundle["report_bytes"] = generate_ai_recommendations_report(
@@ -5350,6 +5272,7 @@ def render_ai_recommendations_page(
                     ).getvalue()
                 except Exception as exc:
                     st.warning(f"DOCX report could not be prepared: {exc}")
+
             if bundle["report_bytes"]:
                 st.download_button(
                     "Download DOCX Report",
@@ -5362,6 +5285,32 @@ def render_ai_recommendations_page(
                     use_container_width=True,
                     key="ai_rec_download_docx",
                 )
+
+            # Claim chart report: shown only after claim charts exist.
+            if analytics.get("claim_charts"):
+
+                if bundle["claim_chart_report_bytes"] is None:
+                    try:
+                        bundle["claim_chart_report_bytes"] = (
+                            generate_claim_chart_docx(analytics).getvalue()
+                        )
+                    except Exception as exc:
+                        st.warning(
+                            f"Claim Chart DOCX could not be prepared: {exc}"
+                        )
+
+                if bundle["claim_chart_report_bytes"]:
+                    st.download_button(
+                        "Download Claim Chart DOCX",
+                        data=bundle["claim_chart_report_bytes"],
+                        file_name="RelevanceIQ_Claim_Charts.docx",
+                        mime=(
+                            "application/vnd.openxmlformats-officedocument."
+                            "wordprocessingml.document"
+                        ),
+                        use_container_width=True,
+                        key="ai_rec_download_claim_chart_docx",
+                    )
 
     # ---------------- RIGHT: "slide" ----------------
     with main_col:
@@ -5396,10 +5345,10 @@ def render_ai_recommendations_page(
                 analytics, recommendations, description
             ),
             lambda: _render_feature_landscape(analytics),
-            lambda: _render_critical_features(recommendations), 
+            lambda: _render_critical_features(recommendations),
             lambda: _render_claim_charts(
                 analytics,
-                mode_results, 
+                mode_results,
                 description,
             ),
             lambda: _render_design_alternatives(recommendations),
