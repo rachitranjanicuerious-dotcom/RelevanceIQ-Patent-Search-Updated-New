@@ -269,11 +269,11 @@ def input_info():
         Expected fields include :
         <b>Publication Number</b>,
         <b>Title</b>,
-        <b>Family Members</b>,
         <b>Abstract</b>,
+        <b>Family Members</b>,
+        <b>Legal Status</b>,
         <b>Independent Claims</b> and
-        <b>All Claims</b>.
-
+        <b>All Claims</b>
         <br><br>
         
         <b>Note</b> : If Independent Claims are not present, keep this column blank    

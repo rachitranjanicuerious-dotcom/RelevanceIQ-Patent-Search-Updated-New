@@ -16,6 +16,7 @@ from langchain_core.messages import (
     HumanMessage,
     SystemMessage
 )
+
 import plotly.express as px
 import pandas as pd
 from langchain_core.output_parsers import PydanticOutputParser

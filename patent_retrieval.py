@@ -25,6 +25,7 @@ ABSTRACT_COL = "Abstract"
 DESCRIPTION_COL = "Description"
 CLAIMS_COL = "All Claims"
 FAMILY_MEMBERS_COL = "Family Members"
+LEGAL_STATUS_COL   = "Legal Status"
 EMBEDDING_MODEL = "text-embedding-3-small"
 
 # Added for sending result to relevance iq
@@ -48,6 +49,11 @@ COLUMN_ALIASES = {
                "Family_Members" , "FAMILY_MEMBERS" , "FAMILY MEMBERS" , "Family Members"
                 
             ],
+
+    LEGAL_STATUS_COL: [
+                   "Legal Status" ,  "Legal_Status" , "LEGAL STATUS" , "LEGAL_STATUS"
+                    
+                ],        
     ABSTRACT_COL: ["abstract", "patent abstract" , "Abstract"],
     DESCRIPTION_COL: [
          "description", "Description" , "patent description", "detailed description",
@@ -791,6 +797,8 @@ def render_patent_retrieval() -> None:
                         st.write(row.get(ABSTRACT_COL, "") or "No abstract provided.")
                         st.markdown("**Family_Members**")
                         st.write(row.get(FAMILY_MEMBERS_COL, "") or "No Family Members provided.")
+                        st.markdown("**Legal Status**")
+                        st.write(row.get(LEGAL_STATUS_COL, "") or "No Legal Status provided.")
                         st.markdown("**Independent Claims Col**")
                         st.write(row.get(INDEPENDENT_CLAIMS_COL, "") or "No Independent Claims provided.")
                         # st.markdown("**Description**")
