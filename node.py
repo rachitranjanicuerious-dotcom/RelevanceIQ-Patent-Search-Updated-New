@@ -933,8 +933,8 @@ NR
 H — HIGHLY RELEVANT
 ------------------------------------------------------------
 
-Assign H when at least one actual patent claim is directed to the same
-or substantially aligned core technical functionality as the product,
+Assign H when at least one actual patent claim is directed to
+substantially aligned core technical functionality as the product,
 and there is no clearly established core material limitation of at least one patent claim that the product lacks, or is technically incompatible with.
 
 H can still be appropriate(if it satisfies the actual core technical functions) when some claim details are:
@@ -944,7 +944,6 @@ H can still be appropriate(if it satisfies the actual core technical functions) 
 - implementation-specific;
 - contextual;
 - routine technical details;
-
 
 Do not require the product description to reproduce every minor/ routine claim detail
 before assigning H.
