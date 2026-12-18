@@ -2503,11 +2503,10 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-run_col1, run_col2, run_col3 = st.columns([1, 2, 1])
+# run_col1, run_col2, run_col3 = st.columns([1, 2, 1])
+# with run_col2:
 
-with run_col2:
-
-    run = st.button(
+run = st.button(
         "Run Relevance Analysis",
         use_container_width=True,
         key="run_analysis_button"
