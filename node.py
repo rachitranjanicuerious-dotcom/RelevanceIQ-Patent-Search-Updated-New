@@ -568,8 +568,8 @@ Consider:
 1. Is there sufficient evidence supporting the rating?
 2. Is a neighboring rating reasonably possible?
 3. Are important claim limitations ambiguous?
-4. Is the product description incomplete?
-5. Could another reasonable patent analyst disagree?
+4. Could another reasonable patent analyst disagree?
+5. Are there any broad technicality in the relevant claim on which there is some confusion in giving a rating?
 
 90–100:
 Strong evidence and little reasonable disagreement.
@@ -582,14 +582,13 @@ Material ambiguity or incomplete evidence.
 0–24:
 Insufficient evidence to confidently distinguish the rating.
 
-Confidence may be high or low for any rating.
+Confidence does not relate to the relevance Rating. Confidence may be high or low for any rating depending on the rules for Confidence stated just above. 
 
 ============================================================
 RATIONALE
 ============================================================
 
-The rationale must be exactly 2–3 sentences.
-It must be based on specific facts from the product and patent.
+The rationale must be exactly 2–3 sentences. It must be based on specific facts from the product and patent.
 
 The rationale must:
 - identify the relevant actual claim or claimed subject matter;
@@ -645,7 +644,7 @@ This requirement applies to EVERY generated text field, including:
 If any character is outside the allowed ASCII set, replace it with the closest ASCII equivalent.
 
 Before returning the rationale, verify that it contains ONLY ASCII
-characters and exactly 2–3 sentences.
+characters and has at max 3 sentences.
 ============================================================
 REASONING INSTRUCTIONS:
 ============================================================
@@ -659,7 +658,7 @@ If the final relevance rating is NR
 - Return an empty string "" for the reasoning field.
 
 If the final relevance rating is M+ or L:
-- Identify the specific actual claim limitation(s) or claim-related distinction that prevents the reference from receiving an H rating under the applicable rating framework.
+- Identify the specific claim limitations or claim-related distinction that prevents the reference from receiving an H rating under the applicable rating framework.
 - Explain specifically what is missing, not disclosed, uncertain, or materially different in the product compared with the relevant claim.
 - Do not combine limitations from separate claims.
 - Do not treat a limitation from a dependent claim as a limitation of the independent claim.
@@ -668,7 +667,6 @@ If the final relevance rating is M+ or L:
 
 For M+ or L, the reasoning must clearly answer:
 "What specific claim limitation or claim-related distinction is responsible for this rating?"
-
 """
 
 def build_common_fto_system_prompt(
