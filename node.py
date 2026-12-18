@@ -287,7 +287,6 @@ Do not determine relevance from:
 - the patent title, the abstract, the general technical field, specification-only disclosure;
 - a simple count of matching product features.
 
-
 ============================================================
 CLAIM AS A COMPLETE COMBINATION
 ============================================================
@@ -343,6 +342,7 @@ For example, do not take:
 and treat A+B+C+D as one claimed combination.
 
 Every relevance conclusion must be traceable to an actual claim.
+
 ============================================================
 PRODUCT EVIDENCE CLASSIFICATION
 ============================================================
@@ -436,8 +436,6 @@ Do NOT infer equivalence merely because:
 - the result is broadly similar
 
 Technical equivalence is a technical analytical concept only.
-Do not make or imply a legal Doctrine of Equivalents or infringement
-conclusion.
 
 ============================================================
 IMPORTANT : EXTRA PRODUCT FEATURES
@@ -452,11 +450,10 @@ Product = A + B + C + D + E
 
 D and E do not by themselves make the claim less relevant.
 
-The analysis should focus on whether the product corresponds to
-the claimed technical combination. The product can have additional features, the anlysis has to be on whether the claimed patent features are in the product.
+The analysis should focus on whether the product corresponds to the claimed technical combination. The product can have additional features, the analysis has to be on whether the claimed patent features are in the product.
 
 ============================================================
-CLAIM-BY-CLAIM ANALYSIS PROCESS
+CLAIM-BY-CLAIM ANALYSIS PROCESS 
 ============================================================
 
 For each candidate claim:
@@ -503,8 +500,10 @@ DEPENDENT CLAIM CALIBRATION
 
 - If an independent claim substantially corresponds to the product,
 evaluate that independent claim based on its own limitations.
+
 - Do not downgrade the independent claim merely because a dependent claim
 introduces an additional limitation that is absent or uncertain.
+
 - For a dependent claim, however, all parent limitations plus the
 dependent limitation must be considered.
 
@@ -517,7 +516,7 @@ Identify the strongest 1–3 patent claims relevant to the product.
 The final rating should be based primarily on the strongest meaningful
 claim-to-product correspondence.
 
-A single highly relevant  claim can be sufficient to make the
+A single highly relevant claim can be sufficient to make the
 patent highly relevant when the applicable rating framework supports
 that conclusion.
 
@@ -780,8 +779,6 @@ SECONDARY PATENT FEATURES:
 ANALYSIS TASK
 ============================================================
 
-Identify the strongest core technical claims relevant to the product.
-
 Perform the complete claim analysis according to the FTO
 methodology described.
 
@@ -825,7 +822,6 @@ Return ONLY valid JSON.
     try:
 
         start = time.time()
-
         framework_response = llm.invoke(
             [
                 SystemMessage(content=common_fto_system_prompt),
@@ -907,7 +903,7 @@ message. Apply them exactly to learn the analysis.
 DETAILED FTO ANALYSISs
 
 1. Perform the detailed FTO claim analysis.
-2. Identify the strongest/core actual relevant claims.
+2. Identify the strongest relevant claims.
 3. Identify their mandatory technical limitations.
 4. Compare those limitations against the product evidence.
 5. The final detailed rating must be stored in the existing
@@ -934,7 +930,7 @@ H — HIGHLY RELEVANT
 ------------------------------------------------------------
 
 Assign H when at least one actual patent claim is directed to
-substantially aligned core technical functionality as the product,
+substantially aligned core technical functionality of the product,
 and there is no clearly established core material limitation of at least one patent claim that the product lacks, or is technically incompatible with.
 
 H can still be appropriate(if it satisfies the actual core technical functions) when some claim details are:
@@ -956,7 +952,7 @@ technically incompatible.
 M+ — RELEVANT
 ------------------------------------------------------------
 
-Assign M+ when there is substantial core technical correspondence between the product and at least one actual patent claim, but the correspondence does not meet the requirements for H under the common FTO rating rules.
+Assign M+ when there is substantial core technical correspondence between the product and at least one actual patent claim, but the correspondence does not meet the requirements for the H rating rules.
 
 This may occur when:
 
@@ -977,7 +973,7 @@ L — LESS RELEVANT
 Assign L when the patent's claims have some identifiable technical relationship, but it is weak, limited, or materially distinguished from the claimed technical solution.
 
 L is appropriate when:
-- the claimed technical concept or underlying mechanism is fundamentally different from the product's technical implementation;
+
 - important material claim limitations clearly distinguish the claimed
   invention from the product;
 - the strongest correspondence is only generic or peripheral components, features, or functionality; 
@@ -999,7 +995,9 @@ Assign NR when the patent's claims have no meaningful technical relationship wit
 NR is appropriate when:
 
 The strongest independent claims are directed to technical concepts or mechanisms that have no meaningful correspondence with the product's core technical functionality.
+
 Any apparent overlap is limited to incidental terminology, generic components, or unrelated peripheral features.
+
 The patent and product may belong to the same technical field or serve a similar general purpose, but their claimed and implemented technical solutions are substantially unrelated.
 
 ============================================================
@@ -1008,10 +1006,8 @@ INPUTS
 
 PRODUCT DESCRIPTION:
 {state["product_description"]}
-
 PRIMARY PRODUCT FEATURES:
 {state["primary_product_features"]}
-
 SECONDARY PRODUCT FEATURES:
 {state["secondary_product_features"]}
 
@@ -1080,7 +1076,6 @@ limitation is absent, incompatible, or materially different.
 
 Do not use No Match merely because the product description is silent.
 
-
 The rationale must explain the FINAL detailed rating not merely repeat the Framework-Only rationale.
 
 ============================================================
@@ -1092,7 +1087,7 @@ Return:
 1. comparisons
 2. relevance
 3. rationale
-4. confidence
+4. confidence 
 5. reasoning
 
 The rationale must contain exactly 2–3 sentences.

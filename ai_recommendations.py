@@ -37,7 +37,7 @@ from docx.enum.table import (
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 import textwrap
-import difflib
+# import difflib
 from llm import llm
 
 class FeatureRecommendation(BaseModel):
@@ -207,7 +207,6 @@ def _get_value(record, key, default=None):
 
     return default
 
-
 # ============================================================
 # 6.1 PRODUCT FEATURE CANONICALIZATION
 # ============================================================
@@ -229,7 +228,6 @@ def canonicalize_product_feature(feature):
 def _normalize_feature(feature):
     return canonicalize_product_feature(feature)
 
-
 # ============================================================
 # 6.2 EXTRACT ALL DISTINCT CANONICAL PRODUCT FEATURES
 # ============================================================
@@ -238,8 +236,6 @@ def build_canonical_features(product_description):
     """
     Extract all distinct technical features from the product
     description.
-
-    There is no maximum feature limit.
 
     Semantically equivalent descriptions should be consolidated
     by the LLM.
@@ -257,7 +253,7 @@ PRODUCT DESCRIPTION:
 
 RULES:
 
-Extract every meaningful technical feature explicitly supported by the product description. Each feature must be a concise label of no more than 15 words.
+Extract every meaningful technical feature explicitly supported by the product description. Each feature must be a concise label of no more than 20 words.
 
 Each feature must identify a specific technical function, mechanism, component, architecture, or implementation that can support meaningful patent-to-product comparison.
 
@@ -273,15 +269,13 @@ Do not create separate features for different levels of description of the same 
 
 Preserve technically distinct mechanisms, components, architectures, and implementations, even when they serve the same overall function. Do not merge distinct technical aspects merely because they belong to the same technology area.
 
-A method, pathway, process, system, or implementation may be extracted separately only when the product description provides enough information to establish that it represents a technically distinct aspect.
+# A method, pathway, process, system, or implementation may be extracted separately only when the product description provides enough information to establish that it represents a technically distinct aspect.
 
 Do not extract broad application areas, intended benefits, general objectives, or umbrella technology descriptions as independent features when their technical content is already represented by more specific features.
 
 Use only information explicitly stated or directly supported by the product description. Do not invent features or infer unsupported technical details.
 
 Before finalizing, compare every pair of extracted features. Ask whether they represent different technical capabilities or merely different descriptions, purposes, or levels of abstraction of the same capability. Merge the latter.
-
-Return the complete list of distinct canonical technical features. Prioritize meaningful technical distinctions over the number of extracted features. Do not create additional features merely to make the list more comprehensive.
 
 {canonical_features_parser.get_format_instructions()}
 """
@@ -1088,7 +1082,6 @@ def extract_family_members(value):
 
     return publications
 
-
 def get_jurisdiction_code(publication_number):
     """Extract the two-letter publication authority/jurisdiction code."""
     if publication_number is None:
@@ -1127,7 +1120,7 @@ def normalize_legal_status(value):
     REVOKED/EXPIRED.
 
     Anything containing "revoked" or "expired" (including "Revocation",
-    "Expiry", "Expiration", "Granted - Expired", "Lapsed/Expired") is
+    "Expiry", "Expiration", "Lapsed/Expired") is
     counted as REVOKED/EXPIRED. Blank or unrecognised values become
     NOT SPECIFIED.
     """
@@ -1144,8 +1137,6 @@ def normalize_legal_status(value):
     if text in LEGAL_STATUS_CATEGORIES:
         return text
 
-    # Revoked / expired is checked FIRST so that values such as
-    # "Granted - Expired" or "Lapsed/Expired" are not counted as
     # GRANTED or LAPSED.
     if "REVOK" in text or "EXPIR" in text:
         return "REVOKED/EXPIRED"
@@ -1157,7 +1148,6 @@ def normalize_legal_status(value):
         return "GRANTED"
 
     return LEGAL_STATUS_UNSPECIFIED
-
 
 def _get_legal_status(patent):
     """Return the first populated legal status field of a patent record."""
@@ -1183,7 +1173,8 @@ def calculate_jurisdiction_analytics(patent_results):
     still be displayed when Family Members is blank or missing.
 
     H/M+ = higher screening concern; L/NR = lower screening concern.
-    These are screening categories, not legal-risk conclusions.
+
+
     """
     jurisdiction_records = {}
     processed_publications = set()
@@ -1387,9 +1378,7 @@ def calculate_legal_status_analytics(patent_results):
         "legal_status_overall_counts": overall_counts,
         "legal_status_total_countries": len(analytics),
         "legal_status_priority_publications": priority_publications,
-    }
-
-
+    } 
 
 # ============================================================
 # 6.9 CLAIM CHART
@@ -1416,7 +1405,6 @@ INDEPENDENT_CLAIMS_FIELDS = (
 
 # Claim text sent to the LLM per section and patent (characters).
 CLAIM_TEXT_LIMIT = 30000
-
 
 def _first_claim_field(record, fields):
     """Return the text of the first populated field in `fields`."""
@@ -1484,114 +1472,114 @@ def _describe_claim(chart):
         detail = "dependent"
         if depends_on:
             detail += f", on claim {depends_on.lower().replace('claim', '').strip()}"
-        return f"{label} ({detail})"
+        return f"{label} ({detail})" 
     if claim_type.startswith("ind"):
         return f"{label} (independent)"
     return label
 
 
-def select_claim_chart_publications(
-    analytics,
-    product_description,
-    max_patents=CLAIM_CHART_MAX_PATENTS,
-):
-    """
-    Choose the publications to chart.
+# def select_claim_chart_publications(
+#     analytics,
+#     product_description,
+#     max_patents=CLAIM_CHART_MAX_PATENTS,
+# ):
+#     """
+#     Choose the publications to chart.
 
-    - If there are H-rated publications, the pool is the H-rated ones.
-      Otherwise the pool is every analyzed publication.
-    - If the pool has no more than max_patents publications, all of them
-      are charted.
-    - If the pool is larger, the LLM chooses the max_patents publications
-      closest to the product description. Confidence scores are not used.
-    """
-    rank = {"H": 0, "M+": 1, "L": 2, "NR": 3}
+#     - If there are H-rated publications, the pool is the H-rated ones.
+#       Otherwise the pool is every analyzed publication.
+#     - If the pool has no more than max_patents publications, all of them
+#       are charted.
+#     - If the pool is larger, the LLM chooses the max_patents publications
+#       closest to the product description. Confidence scores are not used.
+#     """
+#     rank = {"H": 0, "M+": 1, "L": 2, "NR": 3}
 
-    features_by_publication = defaultdict(list)
-    for feature in analytics["feature_analytics"]:
-        for publication in feature["all_publication_numbers"]:
-            features_by_publication[publication].append(
-                feature["product_feature"]
-            )
+#     features_by_publication = defaultdict(list)
+#     for feature in analytics["feature_analytics"]:
+#         for publication in feature["all_publication_numbers"]:
+#             features_by_publication[publication].append(
+#                 feature["product_feature"]
+#             )
 
-    patents = analytics["patent_records"]
-    h_patents = [p for p in patents if p["relevance"] == "H"]
-    pool = h_patents if h_patents else patents
+#     patents = analytics["patent_records"]
+#     h_patents = [p for p in patents if p["relevance"] == "H"]
+#     pool = h_patents if h_patents else patents
 
-    # Deterministic order (rating, then number of mapped features); used
-    # for small pools and as the fallback when the LLM choice is unusable.
-    fallback_order = sorted(
-        pool,
-        key=lambda p: (
-            rank.get(p["relevance"], 4),
-            -len(features_by_publication[p["publication_number"]]),
-        ),
-    )
+#     # Deterministic order (rating, then number of mapped features); used
+#     # for small pools and as the fallback when the LLM choice is unusable.
+#     fallback_order = sorted(
+#         pool,
+#         key=lambda p: (
+#             rank.get(p["relevance"], 4),
+#             -len(features_by_publication[p["publication_number"]]),
+#         ),
+#     )
 
-    if len(pool) <= max_patents:
-        return fallback_order
+#     if len(pool) <= max_patents:
+#         return fallback_order
 
-    candidates = [
-        {
-            "publication_number": p["publication_number"],
-            "title": p.get("title", ""),
-            "rating": p["relevance"],
-            "rationale": str(p.get("rationale", "") or "")[:600],
-            "matched_product_features": features_by_publication[
-                p["publication_number"]
-            ],
-        }
-        for p in pool
-    ]
+#     candidates = [
+#         {
+#             "publication_number": p["publication_number"],
+#             "title": p.get("title", ""),
+#             "rating": p["relevance"],
+#             "rationale": str(p.get("rationale", "") or "")[:600],
+#             "matched_product_features": features_by_publication[
+#                 p["publication_number"]
+#             ],
+#         }
+#         for p in pool
+#     ]
 
-    prompt = f"""
-You are a senior patent analyst. From the candidate publications below,
-choose the {max_patents} whose technical content is closest to the
-product description.
+#     prompt = f"""
+# You are a senior patent analyst. From the candidate publications below,
+# choose the {max_patents} whose technical content is closest to the
+# product description.
 
-PRODUCT DESCRIPTION
-{product_description}
+# PRODUCT DESCRIPTION
+# {product_description}
 
-CANDIDATE PUBLICATIONS
-{json.dumps(candidates, indent=2, default=str)}
+# CANDIDATE PUBLICATIONS
+# {json.dumps(candidates, indent=2, default=str)}
 
-RULES
-- Judge technical closeness to the product description (the technology,
-  components and mechanisms described), not wording similarity.
-- Return exactly {max_patents} publication numbers, closest first.
-- Copy each publication number exactly as supplied. Do not invent any.
+# RULES
+# - Judge technical closeness to the product description (the technology,
+#   components and mechanisms described), not wording similarity.
+# - Return exactly {max_patents} publication numbers, closest first.
+# - Copy each publication number exactly as supplied. Do not invent any.
 
-{claim_chart_selection_parser.get_format_instructions()}
-"""
+# {claim_chart_selection_parser.get_format_instructions()}
+# """
 
-    chosen_numbers = []
-    try:
-        response = llm.invoke([HumanMessage(content=prompt)])
-        parsed = claim_chart_selection_parser.parse(response.content)
-        chosen_numbers = parsed.publication_numbers
-    except Exception as exc:
-        print("Claim chart publication selection failed:", exc)
+#     chosen_numbers = []
+#     try:
+#         response = llm.invoke([HumanMessage(content=prompt)])
+#         parsed = claim_chart_selection_parser.parse(response.content)
+#         chosen_numbers = parsed.publication_numbers
+#     except Exception as exc:
+#         print("Claim chart publication selection failed:", exc)
 
-    by_number = {p["publication_number"]: p for p in pool}
-    selected = []
-    seen = set()
+#     by_number = {p["publication_number"]: p for p in pool}
+#     selected = []
+#     seen = set()
 
-    for number in chosen_numbers:
-        key = str(number).strip()
-        if key in by_number and key not in seen:
-            selected.append(by_number[key])
-            seen.add(key)
+#     for number in chosen_numbers:
+#         key = str(number).strip()
+#         if key in by_number and key not in seen:
+#             selected.append(by_number[key])
+#             seen.add(key)
 
-    # Top up from the deterministic order if the LLM returned too few
-    # valid publication numbers.
-    for patent in fallback_order:
-        if len(selected) >= max_patents:
-            break
-        if patent["publication_number"] not in seen:
-            selected.append(patent)
-            seen.add(patent["publication_number"])
+#     # Top up from the deterministic order if the LLM returned too few
+#     # valid publication numbers.
+#     for patent in fallback_order:
+#         if len(selected) >= max_patents:
+#             break
+#         if patent["publication_number"] not in seen:
+#             selected.append(patent)
+#             seen.add(patent["publication_number"])
 
-    return selected[:max_patents]
+#     return selected[:max_patents]
 
 
 def _normalize_claim_text(text):
@@ -1639,9 +1627,7 @@ def _extract_claim_by_number(claims_text, claim_number):
     )
 
     next_match = next_boundary_pattern.search(text, start_match.end())
-
     end = next_match.start() if next_match else len(text)
-
     claim = text[start:end].strip()
 
     return claim
@@ -1650,7 +1636,6 @@ def _extract_claim_by_number(claims_text, claim_number):
 def _find_claim_element_span(full_claim, claim_element):
     """
     Find the relevant claim element inside the original claim.
-
     Whitespace differences are tolerated, but the actual wording must
     match. Returns (start, end) in the original claim or None.
     """
@@ -1710,7 +1695,6 @@ def _highlight_claim_html(full_claim, claim_element):
     )
 
     return rendered, True
-
 
 def _render_claim_chart_html_table(rows):
     """
@@ -2054,6 +2038,7 @@ EARLIER FEATURE-LEVEL COMPARISON EVIDENCE
 
 RULES
 1. {claim_rule}
+
 2. Chart ONE claim only. A dependent claim includes every limitation of
    the claim(s) it depends on, so if the closest claim is dependent, claim
    parts may be taken from that claim and from the claim(s) it depends on:
@@ -2062,9 +2047,12 @@ RULES
    Set claim_type to "Independent" or "Dependent". For a dependent claim,
    set depends_on to the claim number(s) it depends on; otherwise leave it
    empty.
+
 3. For every product feature that has a corresponding part in that claim,
-   add one row. Skip product features with no corresponding claim part.
-   Do not add empty or speculative rows.
+   add one row. 
+   IMPORTANT :
+   Skip product features with no corresponding claim part in the patent claim.
+
 4. claim_element must be copied VERBATIM from the selected claim.
    It must contain only the relevant limitation or phrase, not the
    complete claim.
@@ -2079,8 +2067,10 @@ RULES
 7. correspondence: "Strong" when the claim part clearly covers the product
    feature as described, "Partial" when it covers only some aspects, and
    "Weak" when the relation is general or indirect.
+
 8. explanation: one or two sentences on the technical link between the
    product feature and the claim part. Use only the supplied information.
+
 9. Do not state or imply that the product infringes. This is a technical
    screening comparison.
 
@@ -2091,8 +2081,10 @@ RULES
         try:
             response = llm.invoke([HumanMessage(content=prompt)])
             parsed = claim_chart_parser.parse(response.content)
+
         except Exception as exc:
             print(f"Claim chart generation failed for {publication}:", exc)
+
             charts.append({
                 "publication_number": publication,
                 "title": patent.get("title", ""),
@@ -2104,6 +2096,7 @@ RULES
                 "rows": [],
                 "note": "The claim chart could not be generated for this publication.",
             })
+
             continue
 
         # Extract the complete original selected claim from the supplied patent data.
@@ -2363,7 +2356,6 @@ or generic AI recommendations.
   correspondence and supporting evidence, not the number of patents.
 - Prioritize based on technical importance, actual claim correspondence,
   evidence strength, and assessment confidence; never use patent counts alone.
-- Do not assign a priority merely because a feature has many associated patents.
 - Use only actual product feature names from the supplied feature summary.
 - Do not duplicate the same feature in multiple entries.
 
@@ -2385,8 +2377,6 @@ or generic AI recommendations.
 - Focus on recurring technical approaches, portfolio concentration, and
   meaningful patterns across patents.
 - Do not repeat feature priority analysis or simply restate patent counts.
-- Do not infer competitor market share, patent ownership trends, or emerging
-  technologies unless the supplied data supports them.
 
 6. JURISDICTION INSIGHTS
 - jurisdiction_insights: provide evidence-based observations for jurisdictions
@@ -2414,32 +2404,42 @@ or generic AI recommendations.
 - legal_status_insights: provide evidence-based observations on the legal
   status of the analyzed publications, by country of publication, using the
   supplied "LEGAL STATUS BY COUNTRY OF PUBLICATION" data.
+
 - Each item must include jurisdiction, country_code, granted_patents,
   pending_patents, lapsed_patents, revoked_expired_patents,
   not_specified_patents, priority_publication_numbers, analysis, and
   recommended_action.
+
 - Use the supplied counts and priority publication numbers exactly. Do not
   recalculate them. The supplied REVOKED/EXPIRED count is the value for
   revoked_expired_patents.
+
 - The legal status of a publication applies to that publication in the country
   of its own publication number only. Do not extend it to other family members
   or to other countries.
+
 - Status values are GRANTED, PENDING, LAPSED, REVOKED/EXPIRED or NOT SPECIFIED.
   NOT SPECIFIED means the status was not supplied; it does not mean lapsed or
   in force.
+
 - GRANTED means the publication is recorded as granted; it does not by itself
   establish that the patent is currently in force or enforceable (maintenance
   fees, term and national validation are not supplied).
+
 - PENDING means an application is recorded as pending; claims may still change
   and no rights are established yet.
+
 - LAPSED does not establish clearance: reinstatement is possible and related
   publications may exist. Do not treat LAPSED as legally irrelevant.
+
 - REVOKED/EXPIRED means the publication is recorded as revoked or expired in
   its own country. It does not establish clearance for related family members
   or other countries, and it must not be described as legally irrelevant.
+
 - Priority publications are H / M+ publications that are GRANTED or PENDING.
   Give these higher follow-up priority than LAPSED, REVOKED/EXPIRED or
   NOT SPECIFIED ones.
+
 - Return an empty list if the data does not support a meaningful observation.
 
 8. STRATEGIC ACTION PLAN
@@ -2913,8 +2913,7 @@ def generate_ai_recommendations_report(
         "For each selected publication, the single claim closest to the "
         "product description is compared with the product features. The "
         "complete original claim is displayed, and the relevant limitation "
-        "is highlighted in yellow. This is a technical screening comparison, "
-        "not a finding of infringement."
+        "is highlighted in yellow."
     )
 
     claim_charts = analytics.get("claim_charts", [])
@@ -3250,10 +3249,7 @@ def generate_ai_recommendations_report(
         "features. H and M+ ratings are screening indicators of technical correspondence, "
         "not findings of infringement. L and NR ratings do not independently establish "
         "the absence of legal risk. The analysis is limited to the supplied product "
-        "description, patent records, claims, and portfolio coverage. A complete FTO "
-        "assessment requires claim interpretation, jurisdiction-specific analysis, "
-        "patent-status verification, review of the actual product implementation, "
-        "and appropriate legal review."
+        "description, patent records, claims, and portfolio coverage."
     )
 
     output = BytesIO()
@@ -4237,9 +4233,7 @@ def _render_jurisdiction_insights(analytics, recommendations):
 
     _render_notice(
         "These counts represent unique analyzed source publications "
-        "associated with each jurisdiction. They are technical screening "
-        "indicators, not findings of infringement or confirmation of "
-        "granted, active, or enforceable patent rights."
+        "associated with each jurisdiction."
     )
 
     st.subheader("Patent Distribution by Jurisdiction")
