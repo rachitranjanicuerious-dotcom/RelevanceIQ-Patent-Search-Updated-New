@@ -4,11 +4,19 @@ from matplotlib.ticker import MultipleLocator
 from matplotlib.ticker import MaxNLocator
 import json
 import time
+from pptx.oxml.xmlchemy import OxmlElement as PPT_OxmlElement
+from pptx.oxml.ns import qn as PPT_qn
 import numpy as np
 import html
 import matplotlib.pyplot as plt
 from state import RelevanceState
+from pptx import Presentation
 from io import BytesIO
+from pptx.util import Inches as PPTInches, Pt as PPTPt
+from pptx.dml.color import RGBColor as PPTRGBColor
+from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.dml import MSO_THEME_COLOR
 from collections import defaultdict
 from typing import Literal
 from pydantic import BaseModel, Field
@@ -269,8 +277,6 @@ Do not create separate features for different levels of description of the same 
 
 Preserve technically distinct mechanisms, components, architectures, and implementations, even when they serve the same overall function. Do not merge distinct technical aspects merely because they belong to the same technology area.
 
-# A method, pathway, process, system, or implementation may be extracted separately only when the product description provides enough information to establish that it represents a technically distinct aspect.
-
 Do not extract broad application areas, intended benefits, general objectives, or umbrella technology descriptions as independent features when their technical content is already represented by more specific features.
 
 Use only information explicitly stated or directly supported by the product description. Do not invent features or infer unsupported technical details.
@@ -348,17 +354,12 @@ RULES:
 
 3. A raw feature may be expressed using synonyms, abbreviations,
    or different technical terminology.
-
 4. Do not force unrelated features into a canonical category.
-
 5. Do not map a feature merely because one canonical feature
    is the closest available option.
-
 6. If no canonical feature is a reasonable technical match,
    return exactly "UNMAPPED".
-
 7. Do not invent new canonical feature labels.
-
 8. Every raw feature must appear as a key, exactly as written.
 
 9. Every mapped value must be copied exactly from the
@@ -404,7 +405,6 @@ RULES:
         if candidate:
 
             candidate_text = str(candidate).strip()
-
             if candidate_text.upper() != "UNMAPPED":
 
                 # First try exact normalized canonical label.
@@ -433,7 +433,6 @@ def _collect_raw_features(patent_results):
     """
 
     raw_features = set()
-
     for record in patent_results:
 
         comparisons = (
@@ -589,7 +588,6 @@ def calculate_patent_analytics(
     # --------------------------------------------------------
 
     if feature_map is None:
-
         feature_map = build_feature_map(
             patent_results,
             product_description,
@@ -641,8 +639,7 @@ def calculate_patent_analytics(
 
             existing = unique_patents[publication_number]
 
-            # Replace only with a more complete record having
-            # the same rating.
+            # Replace only with a more complete record having the same rating.
             if (
                 existing["relevance"] == relevance
                 and not existing.get("rationale")
@@ -665,9 +662,7 @@ def calculate_patent_analytics(
     # --------------------------------------------------------
 
     for patent in unique_patents.values():
-
         rating_counts[patent["relevance"]] += 1
-
     total_patents = len(unique_patents)
 
     # --------------------------------------------------------
@@ -680,7 +675,6 @@ def calculate_patent_analytics(
     }
 
     for record in patent_results:
-
         publication_number = str(
             _get_value(
                 record,
@@ -700,7 +694,6 @@ def calculate_patent_analytics(
         )
 
         for comparison in comparisons:
-
             raw_feature = str(
                 _get_value(
                     comparison,
@@ -1019,7 +1012,6 @@ JURISDICTION_NAMES = {
     "AP": "African Regional Intellectual Property Organization",
     "OA": "African Intellectual Property Organization",
 }
-
 
 
 def _get_patent_field(record, field, default=None):
@@ -1477,111 +1469,6 @@ def _describe_claim(chart):
         return f"{label} (independent)"
     return label
 
-
-# def select_claim_chart_publications(
-#     analytics,
-#     product_description,
-#     max_patents=CLAIM_CHART_MAX_PATENTS,
-# ):
-#     """
-#     Choose the publications to chart.
-
-#     - If there are H-rated publications, the pool is the H-rated ones.
-#       Otherwise the pool is every analyzed publication.
-#     - If the pool has no more than max_patents publications, all of them
-#       are charted.
-#     - If the pool is larger, the LLM chooses the max_patents publications
-#       closest to the product description. Confidence scores are not used.
-#     """
-#     rank = {"H": 0, "M+": 1, "L": 2, "NR": 3}
-
-#     features_by_publication = defaultdict(list)
-#     for feature in analytics["feature_analytics"]:
-#         for publication in feature["all_publication_numbers"]:
-#             features_by_publication[publication].append(
-#                 feature["product_feature"]
-#             )
-
-#     patents = analytics["patent_records"]
-#     h_patents = [p for p in patents if p["relevance"] == "H"]
-#     pool = h_patents if h_patents else patents
-
-#     # Deterministic order (rating, then number of mapped features); used
-#     # for small pools and as the fallback when the LLM choice is unusable.
-#     fallback_order = sorted(
-#         pool,
-#         key=lambda p: (
-#             rank.get(p["relevance"], 4),
-#             -len(features_by_publication[p["publication_number"]]),
-#         ),
-#     )
-
-#     if len(pool) <= max_patents:
-#         return fallback_order
-
-#     candidates = [
-#         {
-#             "publication_number": p["publication_number"],
-#             "title": p.get("title", ""),
-#             "rating": p["relevance"],
-#             "rationale": str(p.get("rationale", "") or "")[:600],
-#             "matched_product_features": features_by_publication[
-#                 p["publication_number"]
-#             ],
-#         }
-#         for p in pool
-#     ]
-
-#     prompt = f"""
-# You are a senior patent analyst. From the candidate publications below,
-# choose the {max_patents} whose technical content is closest to the
-# product description.
-
-# PRODUCT DESCRIPTION
-# {product_description}
-
-# CANDIDATE PUBLICATIONS
-# {json.dumps(candidates, indent=2, default=str)}
-
-# RULES
-# - Judge technical closeness to the product description (the technology,
-#   components and mechanisms described), not wording similarity.
-# - Return exactly {max_patents} publication numbers, closest first.
-# - Copy each publication number exactly as supplied. Do not invent any.
-
-# {claim_chart_selection_parser.get_format_instructions()}
-# """
-
-#     chosen_numbers = []
-#     try:
-#         response = llm.invoke([HumanMessage(content=prompt)])
-#         parsed = claim_chart_selection_parser.parse(response.content)
-#         chosen_numbers = parsed.publication_numbers
-#     except Exception as exc:
-#         print("Claim chart publication selection failed:", exc)
-
-#     by_number = {p["publication_number"]: p for p in pool}
-#     selected = []
-#     seen = set()
-
-#     for number in chosen_numbers:
-#         key = str(number).strip()
-#         if key in by_number and key not in seen:
-#             selected.append(by_number[key])
-#             seen.add(key)
-
-#     # Top up from the deterministic order if the LLM returned too few
-#     # valid publication numbers.
-#     for patent in fallback_order:
-#         if len(selected) >= max_patents:
-#             break
-#         if patent["publication_number"] not in seen:
-#             selected.append(patent)
-#             seen.add(patent["publication_number"])
-
-#     return selected[:max_patents]
-
-
 def _normalize_claim_text(text):
     return re.sub(r"\s+", " ", str(text or "")).strip().lower()
 
@@ -1602,10 +1489,6 @@ def _extract_claim_by_number(claims_text, claim_number):
 
     number = re.sub(r"^claim\s*", "", number, flags=re.IGNORECASE).strip()
 
-    # Recognise claim boundaries such as:
-    # 1. A method comprising...
-    # Claim 1: A method comprising...
-    # Claim 1 - A method comprising...
     boundary_pattern = re.compile(
         r"(?im)^\s*(?:claim\s+)?"
         + re.escape(number)
@@ -1617,11 +1500,10 @@ def _extract_claim_by_number(claims_text, claim_number):
     if not matches:
         return ""
 
-    # Use the first occurrence in the original claim text.
+
     start_match = matches[0]
     start = start_match.start()
 
-    # Find the next numbered claim boundary.
     next_boundary_pattern = re.compile(
         r"(?im)^\s*(?:claim\s+)?\d+\s*(?:[.):\-]|(?=\s+[A-Z]))\s*"
     )
@@ -1631,7 +1513,6 @@ def _extract_claim_by_number(claims_text, claim_number):
     claim = text[start:end].strip()
 
     return claim
-
 
 def _find_claim_element_span(full_claim, claim_element):
     """
@@ -1646,10 +1527,7 @@ def _find_claim_element_span(full_claim, claim_element):
     if not full_claim or not claim_element:
         return None
 
-    # Allow one or more whitespace characters where the LLM may have
-    # returned different line breaks or spacing.
     tokens = re.split(r"\s+", claim_element)
-
     pattern = r"\s+".join(re.escape(token) for token in tokens)
 
     match = re.search(
@@ -1900,7 +1778,6 @@ def _add_claim_chart_docx_table(document, rows):
 
     return table
 
-
 def generate_claim_charts(
     patent_results,
     analytics,
@@ -1908,9 +1785,12 @@ def generate_claim_charts(
     selected_publications=None,
 ):
     """
-    Generate claim charts only for the publications selected by the user.
+    Generate claim charts only for publications selected by the user.
 
-    Only H and M+ publications are eligible for claim chart generation.
+    Only H and M+ publications are eligible.
+    Only product features with an exact, verifiable supporting passage
+    in the selected original patent claim are included.
+    Unverified rows are discarded completely.
     """
 
     eligible_patents = [
@@ -1919,37 +1799,45 @@ def generate_claim_charts(
         if patent.get("relevance") in ("H", "M+")
     ]
 
-    if selected_publications is None:
-        selected = []
-    else:
-        selected_set = {
-            str(number).strip()
-            for number in selected_publications
-        }
+    if not selected_publications:
+        return []
 
-        selected = [
-            patent
-            for patent in eligible_patents
-            if str(patent.get("publication_number", "")).strip()
-            in selected_set
-        ]
+    selected_set = {
+        str(number).strip()
+        for number in selected_publications
+    }
+
+    selected = [
+        patent
+        for patent in eligible_patents
+        if str(patent.get("publication_number", "")).strip()
+        in selected_set
+    ]
 
     if not selected:
         return []
 
+    # --------------------------------------------------
+    # Build publication lookup
+    # --------------------------------------------------
+
     records = {}
+
     for record in patent_results or []:
         publication = str(
             _get_value(record, "publication_number", "") or ""
         ).strip()
+
         if publication and publication not in records:
             records[publication] = record
 
     canonical_features = analytics.get("canonical_features", [])
+
     canonical_order = {
         canonicalize_product_feature(label): index
         for index, label in enumerate(canonical_features)
     }
+
     canonical_lookup = {
         canonicalize_product_feature(label): label
         for label in canonical_features
@@ -1957,72 +1845,103 @@ def generate_claim_charts(
 
     charts = []
 
+    # --------------------------------------------------
+    # Generate claim charts
+    # --------------------------------------------------
+
     for patent in selected:
-        publication = patent["publication_number"]
-        claim_sections = _get_claim_sections(records.get(publication))
-        claims_text = _get_claims_text(records.get(publication))
-        claim_text_supplied = bool(claims_text)
 
-        # Earlier feature-level comparison evidence for this patent.
+        publication = str(
+            patent.get("publication_number", "")
+        ).strip()
+
+        record = records.get(publication)
+
+        claim_sections = _get_claim_sections(record)
+        claims_text = _get_claims_text(record)
+
+        claim_text_supplied = bool(
+            claims_text
+            and (
+                claim_sections.get("all")
+                or claim_sections.get("independent")
+            )
+        )
+
+        # --------------------------------------------------
+        # Original claim text is mandatory
+        # --------------------------------------------------
+
+        if not claim_text_supplied:
+
+            print(
+                f"Skipping claim chart for {publication}: "
+                "Original patent claim text is unavailable."
+            )
+
+            continue
+
+        # --------------------------------------------------
+        # Earlier feature-level comparison evidence
+        # Context only - NOT a source of claim wording.
+        # --------------------------------------------------
+
         evidence = {}
-        for feature in analytics["feature_analytics"]:
-            details = feature["patent_details"].get(publication)
+
+        for feature in analytics.get("feature_analytics", []):
+
+            details = feature.get(
+                "patent_details", {}
+            ).get(publication)
+
             if details:
-                evidence[feature["product_feature"]] = details["product_features"]
 
-        if claim_text_supplied:
-            parts = []
-
-            if claim_sections["all"]:
-                parts.append(
-                    "ALL CLAIMS OF THE PATENT (independent and dependent):\n"
-                    + claim_sections["all"][:CLAIM_TEXT_LIMIT]
+                evidence[feature["product_feature"]] = (
+                    details.get("product_features", [])
                 )
 
-            if claim_sections["independent"]:
-                parts.append(
-                    "INDEPENDENT CLAIMS (supplied separately):\n"
-                    + claim_sections["independent"][:CLAIM_TEXT_LIMIT]
-                )
+        # --------------------------------------------------
+        # Prepare original claim source
+        # --------------------------------------------------
 
-            if claim_sections["all"] and not claim_sections["independent"]:
-                parts.append(
-                    "No separate independent-claims list was supplied. "
-                    "Treat a claim as independent when it does not refer "
-                    "to another claim."
-                )
-            elif claim_sections["independent"] and not claim_sections["all"]:
-                parts.append(
-                    "Only the independent claims were supplied; dependent "
-                    "claims are not available."
-                )
+        parts = []
 
-            claim_source = "\n\n".join(parts)
-            claim_rule = (
-                "Review every claim supplied, independent and dependent, "
-                "and select the single claim closest to the product "
-                "description. Report its number in claim_number."
+        if claim_sections["all"]:
+            parts.append(
+                "ALL ORIGINAL CLAIMS OF THE PATENT "
+                "(independent and dependent):\n"
+                + claim_sections["all"][:CLAIM_TEXT_LIMIT]
             )
-        else:
-            claim_source = (
-                "The claim text was not supplied. Use the patent features "
-                "recorded in the earlier comparison evidence below as the "
-                "only source of claim wording."
+
+        if claim_sections["independent"]:
+            parts.append(
+                "INDEPENDENT CLAIMS (supplied separately):\n"
+                + claim_sections["independent"][:CLAIM_TEXT_LIMIT]
             )
-            claim_rule = (
-                "Because no claim text was supplied, set claim_number to "
-                "\"Not specified\", claim_type to \"Not specified\", and use "
-                "only wording from the patent_feature fields of the earlier "
-                "comparison evidence."
-            )
+
+        claim_source = "\n\n".join(parts)
+
+        claim_rule = (
+            "Review every supplied original claim, independent "
+            "and dependent, and select the single claim closest "
+            "to the product description. Report its number "
+            "in claim_number."
+        )
+
+        # --------------------------------------------------
+        # Prompt
+        # --------------------------------------------------
 
         prompt = f"""
-You are a senior patent analyst preparing a claim chart for RelevanceIQ.
+You are a senior patent analyst preparing a claim chart
+for RelevanceIQ.
 
 PRODUCT DESCRIPTION
 {product_description}
 
-PRODUCT FEATURES (use these exact labels in product_feature)
+PRODUCT FEATURES
+Use these exact labels in product_feature:
+
 {json.dumps(canonical_features, indent=2)}
 
 PATENT
@@ -2031,76 +1950,116 @@ Title: {patent.get('title', '')}
 Relevance rating: {patent['relevance']}
 Rationale: {patent.get('rationale', '')}
 
+ORIGINAL PATENT CLAIMS
 {claim_source}
 
 EARLIER FEATURE-LEVEL COMPARISON EVIDENCE
 {json.dumps(evidence, indent=2, default=str)}
 
+This earlier evidence is provided for context only.
+It must NOT be used as a substitute for original claim wording.
+
 RULES
+
 1. {claim_rule}
 
-2. Chart ONE claim only. A dependent claim includes every limitation of
-   the claim(s) it depends on, so if the closest claim is dependent, claim
-   parts may be taken from that claim and from the claim(s) it depends on:
-   together they form that one claim. Never combine limitations from claims
-   outside that claim's own dependency chain.
-   Set claim_type to "Independent" or "Dependent". For a dependent claim,
-   set depends_on to the claim number(s) it depends on; otherwise leave it
-   empty.
+2. Chart ONE claim only.
 
-3. For every product feature that has a corresponding part in that claim,
-   add one row. 
-   IMPORTANT :
-   Skip product features with no corresponding claim part in the patent claim.
+A dependent claim includes every limitation of the claim(s)
+it depends on. If the closest claim is dependent, claim parts
+may be taken from that claim and its dependency chain.
 
-4. claim_element must be copied VERBATIM from the selected claim.
-   It must contain only the relevant limitation or phrase, not the
-   complete claim.
+Never combine limitations from claims outside that
+dependency chain.
 
-5. Do not rewrite, paraphrase, shorten, or reconstruct claim_element.
-   Use the exact original wording from the supplied claim.
+Set claim_type to "Independent" or "Dependent".
 
-6. The application will display the complete original claim and highlight
-   claim_element within it. Therefore, claim_element must be an exact
-   continuous passage from the original claim.
-   
-7. correspondence: "Strong" when the claim part clearly covers the product
-   feature as described, "Partial" when it covers only some aspects, and
-   "Weak" when the relation is general or indirect.
+For a dependent claim, set depends_on to the claim number(s)
+it depends on. Otherwise leave it empty.
 
-8. explanation: one or two sentences on the technical link between the
-   product feature and the claim part. Use only the supplied information.
+3. STRICT PRODUCT FEATURE SELECTION:
 
-9. Do not state or imply that the product infringes. This is a technical
-   screening comparison.
+Only include a product feature when the selected original
+patent claim contains a specific, identifiable technical
+limitation corresponding to that product feature.
 
+The correspondence must be supported by an actual passage
+in the selected claim.
+
+Do NOT include a product feature merely because:
+
+- It appears in the product description.
+- It appears in the patent title or abstract.
+- It appears in earlier feature-comparison evidence.
+- It is generally related to the patent's technology.
+- It could potentially be inferred from the claimed system.
+
+Skip every product feature without a specific,
+identifiable claim-level supporting passage.
+
+4. claim_element MUST be copied VERBATIM from the selected
+original patent claim.
+
+It must contain only the relevant limitation or phrase,
+not the complete claim.
+
+5. Do not rewrite, paraphrase, shorten, reconstruct,
+or combine separate passages into claim_element.
+
+6. claim_element MUST be an exact continuous passage
+from the selected original claim.
+
+7. correspondence:
+
+"Strong" - The claim limitation directly covers the
+product feature.
+
+"Partial" - The claim limitation explicitly supports
+only part of the product feature.
+
+Do not include weak, indirect, speculative, or general
+technical associations.
+
+8. explanation:
+
+Provide one or two sentences explaining the technical
+correspondence using only the supplied information.
+
+9. Do not state or imply that the product infringes.
+This is a technical screening comparison.
+
+10. If no product feature has a verifiable corresponding
+passage in the selected claim, return an empty rows list.
+
+11. Never invent claim language, claim numbers,
+technical limitations, or supporting passages.
 
 {claim_chart_parser.get_format_instructions()}
 """
 
         try:
-            response = llm.invoke([HumanMessage(content=prompt)])
-            parsed = claim_chart_parser.parse(response.content)
+
+            response = llm.invoke([
+                HumanMessage(content=prompt)
+            ])
+
+            parsed = claim_chart_parser.parse(
+                response.content
+            )
 
         except Exception as exc:
-            print(f"Claim chart generation failed for {publication}:", exc)
 
-            charts.append({
-                "publication_number": publication,
-                "title": patent.get("title", ""),
-                "relevance": patent["relevance"],
-                "claim_number": "Not available",
-                "claim_type": "",
-                "depends_on": "",
-                "claim_text_supplied": claim_text_supplied,
-                "rows": [],
-                "note": "The claim chart could not be generated for this publication.",
-            })
+            print(
+                f"Claim chart generation failed for "
+                f"{publication}: {exc}"
+            )
 
             continue
 
-        # Extract the complete original selected claim from the supplied patent data.
-        # Do not use LLM-generated text as the source of the complete claim.
+        # --------------------------------------------------
+        # Extract complete original selected claim
+        # --------------------------------------------------
+
         original_claim_source = (
             claim_sections.get("all", "")
             or claim_sections.get("independent", "")
@@ -2111,46 +2070,88 @@ RULES
             parsed.claim_number
         )
 
+        # If selected claim cannot be retrieved,
+        # do not generate a chart using LLM-generated text.
+
+        if not full_claim_text:
+
+            print(
+                f"Skipping {publication}: "
+                f"Original claim {parsed.claim_number} "
+                "could not be extracted."
+            )
+
+            continue
+
+        # --------------------------------------------------
+        # Validate every product feature against original claim
+        # --------------------------------------------------
+
         rows = []
 
         for row in parsed.rows:
 
-            key = canonicalize_product_feature(row.product_feature)
-
-            feature_label = canonical_lookup.get(
-                key,
+            key = canonicalize_product_feature(
                 row.product_feature
             )
 
-            element = str(row.claim_element or "").strip()
+            # Only accept known canonical product features.
+            if key not in canonical_lookup:
+                continue
 
-            # Verify the relevant limitation against the selected original claim,
-            # not against an unrelated claim elsewhere in the patent.
+            feature_label = canonical_lookup[key]
+
+            element = str(
+                row.claim_element or ""
+            ).strip()
+
+            # No claim element means no supporting evidence.
+            if not element:
+                continue
+
+            # Verify exact continuous passage against
+            # the selected original claim only.
             highlight_span = _find_claim_element_span(
                 full_claim_text,
                 element
             )
 
-            verified = bool(
-                claim_text_supplied
-                and full_claim_text
-                and highlight_span is not None
-            )
+            # Reject anything that cannot be verified.
+            if highlight_span is None:
+                print(
+                    f"Excluded feature '{feature_label}' "
+                    f"from {publication}: "
+                    "Claim passage could not be verified."
+                )
+                continue
 
+            # Only accept Strong or Partial correspondence.
+            correspondence = str(
+                row.correspondence or ""
+            ).strip().capitalize()
+
+            if correspondence not in ("Strong", "Partial"):
+                continue
+
+            # Only verified rows reach the final chart.
             rows.append({
+
                 "product_feature": feature_label,
 
-                # Complete original claim, extracted from the source patent data.
+                # Complete original claim from patent data.
                 "full_claim_text": full_claim_text,
 
-                # Exact relevant passage selected by the LLM.
+                # Exact original supporting passage.
                 "claim_element": element,
 
-                "correspondence": row.correspondence,
+                "correspondence": correspondence,
 
-                "explanation": row.explanation.strip(),
+                "explanation": str(
+                    row.explanation or ""
+                ).strip(),
 
-                "verified": verified,
+                # Every row reaching here is verified.
+                "verified": True,
 
                 "_order": canonical_order.get(
                     key,
@@ -2158,20 +2159,57 @@ RULES
                 ),
             })
 
-        rows.sort(key=lambda item: item["_order"])
+        # --------------------------------------------------
+        # Sort rows according to canonical feature order
+        # --------------------------------------------------
+
+        rows.sort(
+            key=lambda item: item["_order"]
+        )
+
         for row in rows:
             row.pop("_order", None)
 
+        # --------------------------------------------------
+        # Do not produce an empty or unsupported claim chart
+        # --------------------------------------------------
+
+        if not rows:
+
+            print(
+                f"No verified product-feature correspondence "
+                f"found for {publication}. "
+                "Skipping claim chart."
+            )
+
+            continue
+
+        # --------------------------------------------------
+        # Final chart
+        # --------------------------------------------------
+
         charts.append({
+
             "publication_number": publication,
+
             "title": patent.get("title", ""),
+
             "relevance": patent["relevance"],
-            "claim_number": parsed.claim_number or "Not specified",
+
+            "claim_number": (
+                parsed.claim_number or "Not specified"
+            ),
+
             "claim_type": parsed.claim_type,
+
             "depends_on": parsed.depends_on,
-            "claim_text_supplied": claim_text_supplied,
+
+            "claim_text_supplied": True,
+
             "rows": rows,
+
             "note": parsed.note,
+
         })
 
     return charts
@@ -2557,9 +2595,7 @@ def _set_cell_background(cell, color):
 def _format_table_header(table):
 
     for cell in table.rows[0].cells:
-
         _set_cell_background(cell, "071426")
-
         for paragraph in cell.paragraphs:
 
             for run in paragraph.runs:
@@ -3752,6 +3788,8 @@ def _render_claim_charts(
     analytics,
     patent_results,
     product_description,
+    bundle=None,
+    analysis_mode=None,
 ):
     """
     Display all H and M+ publications.
@@ -3764,10 +3802,6 @@ def _render_claim_charts(
         "Select one or more H-rated or M+-rated patents from the "
         "approved analysis to generate their individual claim charts."
     )
-
-    # ------------------------------------------------
-    # 1. GET ALL H AND M+ PATENTS
-    # ------------------------------------------------
 
     eligible_patents = [
         patent
@@ -3894,16 +3928,24 @@ def _render_claim_charts(
                         selected_publications
                     )
 
-                    # Invalidate BOTH cached Word files so they are rebuilt
-                    # with the newly generated claim charts.
-                    bundle = st.session_state.get(
+                    # Invalidate BOTH cached Word files so they are rebuilt with the newly generated claim charts.
+
+                    current_analysis_mode = st.session_state.get(
+                        "ai_rec_analysis_mode",
+                        AI_REC_MODE_SYSTEM,
+                    )
+
+                    bundles = st.session_state.get(
                         "ai_recommendations_bundles", {}
-                    ).get(analytics.get("analysis_mode"))
+                    )
+
+                    bundle = bundles.get(current_analysis_mode)
 
                     if bundle is not None:
-                        bundle["report_bytes"] = None
-                        bundle["claim_chart_report_bytes"] = None
 
+                        bundle["report_bytes"] = None
+                        bundle["claim_chart_pptx_bytes"] = None
+            
                     generated = bool(charts)
 
                     if not charts:
@@ -3918,8 +3960,8 @@ def _render_claim_charts(
                         f"Claim chart generation failed: {exc}"
                     )
 
-    # The sidebar is drawn before this section, so rerun once. That makes
-    # the "Download Claim Chart DOCX" button appear straight away.
+    # The sidebar is drawn before this section, so rerun once. That makes the "Download Claim Chart DOCX" button appear straight away.
+    
     if generated:
         st.rerun()
 
@@ -4979,89 +5021,778 @@ def _ai_rec_go_to(index):
 def _ai_rec_close():
     st.session_state.show_ai_recommendations = False
 
+# def generate_claim_chart_docx(analytics):
+    # """
+    # # Generate a standalone Word document containing only the
+    # # claim charts selected and generated by the user.
+    # # """
 
-def generate_claim_chart_docx(analytics):
+    # document = Document()
+
+    # document.add_heading("RelevanceIQ | Claim Chart", level=0)
+
+    # document.add_paragraph(
+    #     "Technical screening comparison of selected patent claims "
+    #     "against the product features. This document is not a "
+    #     "finding of patent infringement."
+    # )
+
+    # charts = analytics.get("claim_charts", [])
+
+    # if not charts:
+    #     document.add_paragraph(
+    #         "No claim charts have been generated."
+    #     )
+    # else:
+
+    #     for chart in charts:
+
+    #         document.add_heading(
+    #             str(chart.get("publication_number", "")),
+    #             level=1
+    #         )
+
+    #         if chart.get("title"):
+    #             document.add_paragraph(
+    #                 f"Title: {chart['title']}"
+    #             )
+
+    #         document.add_paragraph(
+    #             f"Rating: {chart.get('relevance', '')}"
+    #         )
+
+    #         document.add_paragraph(
+    #             f"Closest claim: {_describe_claim(chart)}"
+    #         )
+
+    #         if not chart.get("claim_text_supplied"):
+    #             document.add_paragraph(
+    #                 "Original claim text was not supplied. "
+    #                 "The available comparison evidence is shown instead."
+    #             )
+
+    #         rows = chart.get("rows", [])
+
+    #         if not rows:
+    #             document.add_paragraph(
+    #                 chart.get("note")
+    #                 or "No corresponding claim limitations were identified."
+    #             )
+    #             continue
+
+    #         _add_claim_chart_docx_table(document, rows)
+
+    #         if any(not row.get("verified") for row in rows):
+
+    #             warning = document.add_paragraph()
+
+    #             warning_run = warning.add_run(
+    #                 "Warning: One or more relevant passages could not "
+    #                 "be verified word-for-word within the selected "
+    #                 "original claim."
+    #             )
+
+    #             warning_run.bold = True
+    #             warning_run.font.color.rgb = RGBColor(192, 57, 43)
+
+    #         document.add_paragraph()
+
+    # output = BytesIO()
+    # document.save(output)
+    # output.seek(0)
+
+    # return output
+
+
+# ============================================================
+# CLAIM CHART POWERPOINT EXPORT
+# ============================================================
+
+# Reference template colours
+PPT_BEIGE = PPTRGBColor(201, 193, 172)
+PPT_BEIGE_LIGHT = PPTRGBColor(226, 221, 207)
+PPT_ORANGE = PPTRGBColor(239, 151, 0)
+PPT_BLACK = PPTRGBColor(20, 20, 20)
+PPT_GREY = PPTRGBColor(125, 125, 125)
+PPT_LIGHT_GREY = PPTRGBColor(225, 225, 225)
+PPT_WHITE = PPTRGBColor(255, 255, 255)
+PPT_RED = PPTRGBColor(192, 57, 43)
+
+
+def _ppt_set_cell_text(
+    cell,
+    text,
+    font_size=10,
+    bold=False,
+    color=PPT_BLACK,
+    italic=False,
+    alignment=PP_ALIGN.LEFT,
+):
+    """Format text inside a PowerPoint table cell."""
+
+    cell.text = ""
+
+    cell.margin_left = PPTInches(0.09)
+    cell.margin_right = PPTInches(0.09)
+    cell.margin_top = PPTInches(0.07)
+    cell.margin_bottom = PPTInches(0.07)
+
+    cell.vertical_anchor = MSO_ANCHOR.TOP
+
+    paragraph = cell.text_frame.paragraphs[0]
+    paragraph.alignment = alignment
+    paragraph.space_after = PPTPt(3)
+    paragraph.space_before = PPTPt(0)
+
+    run = paragraph.add_run()
+    run.text = str(text or "")
+    run.font.name = "Arial"
+    run.font.size = PPTPt(font_size)
+    run.font.bold = bold
+    run.font.italic = italic
+    run.font.color.rgb = color
+
+    return paragraph
+
+
+def _ppt_set_cell_fill(cell, fill_color):
+    """Apply background colour to a PowerPoint table cell."""
+
+    cell.fill.solid()
+    cell.fill.fore_color.rgb = fill_color
+
+# def _ppt_set_cell_border(cell, color=PPT_LIGHT_GREY, width=0.8):
+#     """Apply subtle borders to table cells."""
+
+#     tc = cell._tc
+#     tcPr = tc.get_or_add_tcPr()
+
+#     for edge in ("a:lnL", "a:lnR", "a:lnT", "a:lnB"):
+
+#         tag = edge
+#         ln = tcPr.find(tag)
+
+#         if ln is None:
+#             ln = OxmlElement(tag)
+#             tcPr.append(ln)
+
+#         ln.set("w", str(int(width * 12700)))
+
+#         solid_fill = OxmlElement("a:solidFill")
+#         srgb = OxmlElement("a:srgbClr")
+#         srgb.set("val", "%02X%02X%02X" % (
+#             color[0], color[1], color[2]
+#         ))
+
+#         solid_fill.append(srgb)
+#         ln.append(solid_fill)
+
+#         dash = OxmlElement("a:prstDash")
+#         dash.set("val", "solid")
+#         ln.append(dash)
+
+
+def _ppt_set_cell_border(
+    cell,
+    color=PPT_LIGHT_GREY,
+    width=0.8,
+):
     """
-    Generate a standalone Word document containing only the
-    claim charts selected and generated by the user.
+    Apply borders to PowerPoint table cells.
+
+    Uses python-pptx XML helpers to avoid conflicts
+    with the existing python-docx OxmlElement import.
     """
 
-    document = Document()
+    tc = cell._tc
+    tcPr = tc.get_or_add_tcPr()
 
-    document.add_heading("RelevanceIQ | Claim Chart", level=0)
-
-    document.add_paragraph(
-        "Technical screening comparison of selected patent claims "
-        "against the product features. This document is not a "
-        "finding of patent infringement."
+    border_color = "%02X%02X%02X" % (
+        color[0],
+        color[1],
+        color[2],
     )
+
+    for edge in ("a:lnL", "a:lnR", "a:lnT", "a:lnB"):
+
+        edge_tag = PPT_qn(edge)
+
+        ln = tcPr.find(edge_tag)
+
+        if ln is None:
+            ln = PPT_OxmlElement(edge)
+            tcPr.append(ln)
+
+        ln.set("w", str(int(width * 12700)))
+
+        # Remove existing fill and dash definitions
+        for child in list(ln):
+            ln.remove(child)
+
+        solid_fill = PPT_OxmlElement("a:solidFill")
+
+        srgb = PPT_OxmlElement("a:srgbClr")
+        srgb.set("val", border_color)
+
+        solid_fill.append(srgb)
+        ln.append(solid_fill)
+
+        dash = PPT_OxmlElement("a:prstDash")
+        dash.set("val", "solid")
+
+        ln.append(dash)
+
+
+def _ppt_add_title(slide, title):
+    """Add the black title and thin horizontal divider."""
+
+    box = slide.shapes.add_textbox(
+        PPTInches(0.48),
+        PPTInches(0.35),
+        PPTInches(12.35),
+        PPTInches(0.48),
+    )
+
+    paragraph = box.text_frame.paragraphs[0]
+
+    run = paragraph.add_run()
+    run.text = str(title)
+    run.font.name = "Arial"
+    run.font.size = PPTPt(19)
+    run.font.color.rgb = PPT_BLACK
+
+    line = slide.shapes.add_shape(
+        MSO_SHAPE.RECTANGLE,
+        PPTInches(0.48),
+        PPTInches(0.91),
+        PPTInches(12.35),
+        PPTInches(0.008),
+    )
+
+    line.fill.solid()
+    line.fill.fore_color.rgb = PPT_GREY
+    line.line.fill.background()
+
+
+def _ppt_add_relevance_band(slide, relevance):
+    """Add the beige relevance band below the title."""
+
+    shape = slide.shapes.add_shape(
+        MSO_SHAPE.RECTANGLE,
+        PPTInches(0.48),
+        PPTInches(1.00),
+        PPTInches(11.95),
+        PPTInches(0.36),
+    )
+
+    shape.fill.solid()
+    shape.fill.fore_color.rgb = PPT_BEIGE
+    shape.line.fill.background()
+
+    text_box = slide.shapes.add_textbox(
+        PPTInches(0.57),
+        PPTInches(1.04),
+        PPTInches(11.75),
+        PPTInches(0.27),
+    )
+
+    paragraph = text_box.text_frame.paragraphs[0]
+
+    run = paragraph.add_run()
+    run.text = f"RELEVANCY: {relevance or 'Not available'}"
+    run.font.name = "Arial"
+    run.font.size = PPTPt(15)
+    run.font.color.rgb = PPT_BLACK
+
+
+def _ppt_add_footer(slide, slide_number):
+    """Add a small page number in the bottom-right corner."""
+
+    box = slide.shapes.add_textbox(
+        PPTInches(12.30),
+        PPTInches(7.12),
+        PPTInches(0.45),
+        PPTInches(0.20),
+    )
+
+    paragraph = box.text_frame.paragraphs[0]
+    paragraph.alignment = PP_ALIGN.RIGHT
+
+    run = paragraph.add_run()
+    run.text = str(slide_number)
+    run.font.name = "Arial"
+    run.font.size = PPTPt(8)
+    run.font.color.rgb = PPT_GREY
+
+
+def _ppt_add_section_heading(slide, heading, top=1.48):
+    """Add a section heading such as Correlation Table."""
+
+    box = slide.shapes.add_textbox(
+        PPTInches(0.48),
+        PPTInches(top),
+        PPTInches(12.0),
+        PPTInches(0.38),
+    )
+
+    paragraph = box.text_frame.paragraphs[0]
+
+    run = paragraph.add_run()
+    run.text = heading
+    run.font.name = "Arial"
+    run.font.size = PPTPt(17)
+    run.font.color.rgb = PPT_BLACK
+
+
+def _ppt_add_claim_cell(
+    cell,
+    full_claim,
+    claim_element,
+    claim_number=None,
+):
+    """
+    Add the complete original claim and highlight only the verified
+    relevant limitation in orange.
+
+    If the relevant passage cannot be verified, show a warning.
+    """
+
+    full_claim = str(full_claim or "")
+    claim_element = str(claim_element or "")
+
+    cell.text = ""
+    cell.margin_left = PPTInches(0.09)
+    cell.margin_right = PPTInches(0.09)
+    cell.margin_top = PPTInches(0.08)
+    cell.margin_bottom = PPTInches(0.08)
+    cell.vertical_anchor = MSO_ANCHOR.TOP
+
+    tf = cell.text_frame
+    tf.word_wrap = True
+
+    if claim_number:
+        p = tf.paragraphs[0]
+        p.space_after = PPTPt(4)
+
+        run = p.add_run()
+        run.text = f"[Claim {claim_number}] "
+        run.font.name = "Arial"
+        run.font.size = PPTPt(9)
+        run.font.bold = True
+        run.font.color.rgb = PPT_GREY
+
+    if not full_claim:
+
+        p = tf.add_paragraph()
+        run = p.add_run()
+        run.text = (
+            "Original full claim text unavailable.\n"
+            + claim_element
+        )
+        run.font.name = "Arial"
+        run.font.size = PPTPt(9)
+        run.font.color.rgb = PPT_RED
+        run.font.bold = True
+
+        return
+
+    span = _find_claim_element_span(
+        full_claim,
+        claim_element
+    )
+
+    p = tf.add_paragraph() if claim_number else tf.paragraphs[0]
+    p.space_after = PPTPt(2)
+
+    if span:
+
+        start, end = span
+
+        before = full_claim[:start]
+        matched = full_claim[start:end]
+        after = full_claim[end:]
+
+        if before:
+            run = p.add_run()
+            run.text = before
+            run.font.name = "Arial"
+            run.font.size = PPTPt(9)
+            run.font.color.rgb = PPT_BLACK
+
+        highlighted_run = p.add_run()
+        highlighted_run.text = matched
+        highlighted_run.font.name = "Arial"
+        highlighted_run.font.size = PPTPt(9)
+        highlighted_run.font.bold = True
+        highlighted_run.font.color.rgb = PPT_ORANGE
+
+        if after:
+            run = p.add_run()
+            run.text = after
+            run.font.name = "Arial"
+            run.font.size = PPTPt(9)
+            run.font.color.rgb = PPT_BLACK
+
+    else:
+
+        warning = p.add_run()
+        warning.text = "⚠ Relevant passage not verified.\n"
+        warning.font.name = "Arial"
+        warning.font.size = PPTPt(9)
+        warning.font.bold = True
+        warning.font.color.rgb = PPT_RED
+
+        claim_run = p.add_run()
+        claim_run.text = full_claim
+        claim_run.font.name = "Arial"
+        claim_run.font.size = PPTPt(9)
+        claim_run.font.color.rgb = PPT_BLACK
+
+
+def _ppt_add_correlation_slide(
+    prs,
+    chart,
+    slide_number,
+):
+    """
+    Create the first slide for a patent:
+    relevance band + correlation table.
+    """
+
+    slide = prs.slides.add_slide(
+        prs.slide_layouts[6]
+    )
+
+    slide.background.fill.solid()
+    slide.background.fill.fore_color.rgb = PPT_WHITE
+
+    publication = str(
+        chart.get("publication_number", "")
+    )
+
+    _ppt_add_title(
+        slide,
+        f"Claim Chart - {publication}"
+    )
+
+    _ppt_add_relevance_band(
+        slide,
+        chart.get("relevance", "")
+    )
+
+    _ppt_add_section_heading(
+        slide,
+        "Correlation Table",
+        top=1.43,
+    )
+
+    rows = chart.get("rows", [])
+
+    table = slide.shapes.add_table(
+        len(rows) + 1,
+        2,
+        PPTInches(0.48),
+        PPTInches(1.85),
+        PPTInches(11.95),
+        PPTInches(0.40 + max(1, len(rows)) * 0.40),
+    ).table
+
+    table.columns[0].width = PPTInches(4.05)
+    table.columns[1].width = PPTInches(7.90)
+
+    headers = [
+        "Invention Terms",
+        publication,
+    ]
+
+    for col, header in enumerate(headers):
+
+        cell = table.cell(0, col)
+
+        _ppt_set_cell_text(
+            cell,
+            header,
+            font_size=11,
+            bold=True,
+            color=PPT_GREY,
+        )
+
+        _ppt_set_cell_fill(cell, PPT_BEIGE)
+        _ppt_set_cell_border(cell)
+
+    for index, row in enumerate(rows, start=1):
+
+        feature = str(
+            row.get("product_feature", "")
+        )
+
+        correspondence = str(
+            row.get("correspondence", "")
+        )
+
+        if not correspondence:
+            correspondence = "-"
+
+        left = table.cell(index, 0)
+        right = table.cell(index, 1)
+
+        _ppt_set_cell_text(
+            left,
+            feature.upper(),
+            font_size=9,
+            bold=True,
+            color=PPT_GREY,
+        )
+
+        _ppt_set_cell_text(
+            right,
+            correspondence,
+            font_size=9,
+            color=PPT_BLACK,
+        )
+
+        _ppt_set_cell_border(left)
+        _ppt_set_cell_border(right)
+
+    _ppt_add_footer(slide, slide_number)
+
+    return slide
+
+
+def _ppt_add_comparison_slide(
+    prs,
+    chart,
+    row,
+    slide_number,
+    row_number,
+):
+    """
+    Create a detailed three-column claim chart slide:
+
+    Key features | Patent claim | Researcher Comments
+    """
+
+    slide = prs.slides.add_slide(
+        prs.slide_layouts[6]
+    )
+
+    slide.background.fill.solid()
+    slide.background.fill.fore_color.rgb = PPT_WHITE
+
+    publication = str(
+        chart.get("publication_number", "")
+    )
+
+    _ppt_add_title(
+        slide,
+        f"Claim Chart - {publication}"
+    )
+
+    headers = [
+        "Key features",
+        f"{publication}",
+        "Researcher Comments",
+    ]
+
+    table = slide.shapes.add_table(
+        2,
+        3,
+        PPTInches(0.42),
+        PPTInches(1.25),
+        PPTInches(12.05),
+        PPTInches(2.35),
+    ).table
+
+    # Match the proportions in the reference screenshots.
+    table.columns[0].width = PPTInches(2.55)
+    table.columns[1].width = PPTInches(5.10)
+    table.columns[2].width = PPTInches(4.40)
+
+    # Header row
+    for col, header in enumerate(headers):
+
+        cell = table.cell(0, col)
+
+        _ppt_set_cell_text(
+            cell,
+            header,
+            font_size=10,
+            bold=True,
+            color=PPT_BLACK,
+            alignment=(
+                PP_ALIGN.CENTER
+                if col == 2
+                else PP_ALIGN.LEFT
+            ),
+        )
+
+        _ppt_set_cell_fill(cell, PPT_BEIGE)
+        _ppt_set_cell_border(cell)
+
+    # Content row
+    feature = str(
+        row.get("product_feature", "")
+    )
+
+    feature_cell = table.cell(1, 0)
+
+    _ppt_set_cell_text(
+        feature_cell,
+        feature,
+        font_size=13,
+        color=PPT_ORANGE,
+    )
+
+    _ppt_set_cell_border(feature_cell)
+
+    # Full original claim
+    claim_cell = table.cell(1, 1)
+
+    _ppt_add_claim_cell(
+        claim_cell,
+        full_claim=row.get("full_claim_text", ""),
+        claim_element=row.get("claim_element", ""),
+        claim_number=row.get("claim_number"),
+    )
+
+    _ppt_set_cell_border(claim_cell)
+
+    # Researcher comments
+    comments = str(
+        row.get("explanation", "")
+    )
+
+    correspondence = str(
+        row.get("correspondence", "")
+    )
+
+    if correspondence:
+        comments = (
+            f"Identified correspondence: {correspondence}\n\n"
+            + comments
+        )
+
+    comments_cell = table.cell(1, 2)
+
+    _ppt_set_cell_text(
+        comments_cell,
+        comments or "No researcher comments available.",
+        font_size=9,
+        italic=True,
+        bold=True,
+        color=PPT_GREY,
+    )
+
+    _ppt_set_cell_border(comments_cell)
+
+    # Add patent priority information below the table.
+    priority_date = chart.get(
+        "earliest_priority_date",
+        "To be confirmed"
+    )
+
+    metadata = slide.shapes.add_textbox(
+        PPTInches(0.55),
+        PPTInches(1.02),
+        PPTInches(11.90),
+        PPTInches(0.18),
+    )
+
+    p = metadata.text_frame.paragraphs[0]
+
+    run = p.add_run()
+    run.text = (
+        f"{publication} | Earliest Priority Date: "
+        f"{priority_date}"
+    )
+    run.font.name = "Arial"
+    run.font.size = PPTPt(8)
+    run.font.color.rgb = PPT_GREY
+
+    _ppt_add_footer(slide, slide_number)
+
+    return slide
+
+
+def generate_claim_chart_pptx(analytics):
+    """
+    Generate a PowerPoint claim-chart report using the
+    reference template supplied by the user.
+
+    Uses existing analytics['claim_charts'] data.
+    Does not modify the main AI Recommendations DOCX report.
+    """
+
+    prs = Presentation()
+
+    # Widescreen 16:9 format
+    prs.slide_width = PPTInches(13.333)
+    prs.slide_height = PPTInches(7.5)
 
     charts = analytics.get("claim_charts", [])
 
-    if not charts:
-        document.add_paragraph(
+    slide_number = 0
+
+    for chart in charts:
+
+        rows = chart.get("rows", [])
+
+        if not rows:
+            continue
+
+        # Slide 1 for this patent: correlation table
+        slide_number += 1
+
+        _ppt_add_correlation_slide(
+            prs,
+            chart,
+            slide_number,
+        )
+
+        # Following slides: detailed claim comparisons
+        for row_number, row in enumerate(rows, start=1):
+
+            slide_number += 1
+
+            _ppt_add_comparison_slide(
+                prs,
+                chart,
+                row,
+                slide_number,
+                row_number,
+            )
+
+    # Fallback if no claim charts are available
+    if not prs.slides:
+
+        slide = prs.slides.add_slide(
+            prs.slide_layouts[6]
+        )
+
+        slide.background.fill.solid()
+        slide.background.fill.fore_color.rgb = PPT_WHITE
+
+        _ppt_add_title(
+            slide,
+            "RelevanceIQ - Claim Chart"
+        )
+
+        box = slide.shapes.add_textbox(
+            PPTInches(0.6),
+            PPTInches(1.5),
+            PPTInches(11.8),
+            PPTInches(1.0),
+        )
+
+        box.text_frame.text = (
             "No claim charts have been generated."
         )
-    else:
-
-        for chart in charts:
-
-            document.add_heading(
-                str(chart.get("publication_number", "")),
-                level=1
-            )
-
-            if chart.get("title"):
-                document.add_paragraph(
-                    f"Title: {chart['title']}"
-                )
-
-            document.add_paragraph(
-                f"Rating: {chart.get('relevance', '')}"
-            )
-
-            document.add_paragraph(
-                f"Closest claim: {_describe_claim(chart)}"
-            )
-
-            if not chart.get("claim_text_supplied"):
-                document.add_paragraph(
-                    "Original claim text was not supplied. "
-                    "The available comparison evidence is shown instead."
-                )
-
-            rows = chart.get("rows", [])
-
-            if not rows:
-                document.add_paragraph(
-                    chart.get("note")
-                    or "No corresponding claim limitations were identified."
-                )
-                continue
-
-            _add_claim_chart_docx_table(document, rows)
-
-            if any(not row.get("verified") for row in rows):
-
-                warning = document.add_paragraph()
-
-                warning_run = warning.add_run(
-                    "Warning: One or more relevant passages could not "
-                    "be verified word-for-word within the selected "
-                    "original claim."
-                )
-
-                warning_run.bold = True
-                warning_run.font.color.rgb = RGBColor(192, 57, 43)
-
-            document.add_paragraph()
 
     output = BytesIO()
-    document.save(output)
+    prs.save(output)
     output.seek(0)
 
     return output
-
 
 def render_ai_recommendations_page(
     patent_results=None,
@@ -5070,7 +5801,7 @@ def render_ai_recommendations_page(
     """
     Deck-style AI Recommendations page: section navigation on the left,
     one section per 'slide' on the right, with prev/next controls on top.
-    Opened from the AI Recommendations button after results are approved.
+
     """
     import hashlib
 
@@ -5180,7 +5911,6 @@ def render_ai_recommendations_page(
     if (
         bundle is None
         or bundle.get("source_signature") != signature
-        # Rebuild bundles created before these analytics existed.
         or "legal_status_analytics" not in bundle.get("analytics", {})
         or "claim_charts" not in bundle.get("analytics", {})
     ):
@@ -5201,15 +5931,16 @@ def render_ai_recommendations_page(
             "recommendations": recommendations,
             "source_signature": signature,
             "report_bytes": None,
-            "claim_chart_report_bytes": None,
+            "claim_chart_pptx_bytes": None,
         }
+
         bundles[analysis_mode] = bundle
 
     analytics = bundle["analytics"]
     recommendations = bundle["recommendations"]
 
     analytics.setdefault("claim_charts", [])
-    bundle.setdefault("claim_chart_report_bytes", None)
+    bundle.setdefault("claim_chart_pptx_bytes", None)
 
     idx = st.session_state.setdefault("ai_rec_idx", 0)
     idx = max(0, min(idx, len(AI_REC_SECTIONS) - 1))
@@ -5281,32 +6012,53 @@ def render_ai_recommendations_page(
                     key="ai_rec_download_docx",
                 )
 
-            # Claim chart report: shown only after claim charts exist.
-            if analytics.get("claim_charts"):
+                bundle.setdefault("claim_chart_pptx_bytes", None)
+                claim_charts = analytics.get("claim_charts", [])
 
-                if bundle["claim_chart_report_bytes"] is None:
+                pptx_data = bundle.get("claim_chart_pptx_bytes")
+                if claim_charts and not pptx_data:
+
                     try:
-                        bundle["claim_chart_report_bytes"] = (
-                            generate_claim_chart_docx(analytics).getvalue()
-                        )
+                        pptx_data = generate_claim_chart_pptx(
+                            analytics
+                        ).getvalue()
+
+                        bundle["claim_chart_pptx_bytes"] = pptx_data
+
                     except Exception as exc:
                         st.warning(
-                            f"Claim Chart DOCX could not be prepared: {exc}"
+                            f"Claim Chart PPTX could not be prepared: {exc}"
                         )
 
-                if bundle["claim_chart_report_bytes"]:
-                    st.download_button(
-                        "Download Claim Chart DOCX",
-                        data=bundle["claim_chart_report_bytes"],
-                        file_name="RelevanceIQ_Claim_Charts.docx",
-                        mime=(
-                            "application/vnd.openxmlformats-officedocument."
-                            "wordprocessingml.document"
-                        ),
-                        use_container_width=True,
-                        key="ai_rec_download_claim_chart_docx",
-                    )
+                        pptx_data = None
 
+                mode_suffix = (
+                    "User_Framework"
+                    if analysis_mode == AI_REC_MODE_FRAMEWORK
+                    else "Common_System_Framework"
+                )
+
+                st.download_button(
+                    "Download Claim Chart PPTX",
+
+                    data=pptx_data or b"",
+                    file_name=f"RelevanceIQ_Claim_Charts_{mode_suffix}.pptx",
+                    mime=(
+                        "application/vnd.openxmlformats-officedocument."
+                        "presentationml.presentation"
+                    ),
+
+                    use_container_width=True,
+                    disabled=not bool(pptx_data),
+                    key=f"ai_rec_download_claim_chart_pptx_{mode_suffix}",
+                )
+
+                if not claim_charts:
+                    st.caption(
+                        "Generate a claim chart in the selected recommendation "
+                        "mode to enable this download."
+                    )
+        
     # ---------------- RIGHT: "slide" ----------------
     with main_col:
         top = st.columns([3, 1, 1.6, 1])
@@ -5333,7 +6085,7 @@ def render_ai_recommendations_page(
             use_container_width=True,
             on_click=_ai_rec_go_to,
             args=(idx + 1,),
-        )
+        ) 
 
         renderers = [
             lambda: _render_executive_summary(
@@ -5342,10 +6094,12 @@ def render_ai_recommendations_page(
             lambda: _render_feature_landscape(analytics),
             lambda: _render_critical_features(recommendations),
             lambda: _render_claim_charts(
-                analytics,
-                mode_results,
-                description,
-            ),
+                    analytics,
+                    mode_results,
+                    description,
+                    bundle=bundle,
+                    analysis_mode=analysis_mode,
+                ),
             lambda: _render_design_alternatives(recommendations),
             lambda: _render_portfolio_insights(
                 recommendations, analytics
