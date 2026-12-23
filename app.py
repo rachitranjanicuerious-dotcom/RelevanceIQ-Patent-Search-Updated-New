@@ -770,28 +770,85 @@ def render_relevanceiq_token_usage():
     """
     Show token usage for the RelevanceIQ stage only.
 
-    The counters are session-wide, as kept by token_tracker, so they
-    include every RelevanceIQ LLM call made since the session started,
-    including feature extraction, framework generation and the
-    per-patent screening calls.
+    Rendered as self-contained HTML with explicit colours, so the text
+    stays readable whatever Streamlit theme is active.
     """
 
     from ai_recommendations import (
         _read_module_token_usage,
-        _render_token_metrics,
         TOKEN_MODULE_RELEVANCEIQ,
     )
 
-    with st.expander("Token Usage - RelevanceIQ stage", expanded=True):
+    usage = _read_module_token_usage(TOKEN_MODULE_RELEVANCEIQ)
 
-        _render_token_metrics(
-            _read_module_token_usage(TOKEN_MODULE_RELEVANCEIQ)
-        )
+    render_html(f"""
+    <style>
+    .rq-token-wrap {{
+        background: #FFFFFF;
+        border: 1px solid #D5DAE1;
+        border-radius: 12px;
+        padding: 16px 18px 14px 18px;
+        margin: 8px 0 18px 0;
+        box-sizing: border-box;
+    }}
+    .rq-token-title {{
+        color: #10243C;
+        font-size: 1.1rem;
+        font-weight: 700;
+        margin: 0 0 12px 0;
+    }}
+    .rq-token-grid {{
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+    }}
+    .rq-token-card {{
+        background: #FFFFFF;
+        border: 1px solid #D5DAE1;
+        border-radius: 10px;
+        padding: 12px 14px;
+    }}
+    .rq-token-label {{
+        color: #374151;
+        font-size: 0.85rem;
+        font-weight: 600;
+    }}
+    .rq-token-value {{
+        color: #10243C;
+        font-size: 1.8rem;
+        font-weight: 700;
+        margin-top: 4px;
+        line-height: 1.2;
+    }}
+    .rq-token-note {{
+        color: #374151;
+        font-size: 0.8rem;
+        margin-top: 10px;
+    }}
+    </style>
 
-        st.caption(
-            "Session totals for the RelevanceIQ stage. Includes feature "
-            "extraction, framework generation and patent screening calls."
-        )
+    <div class="rq-token-wrap">
+        <div class="rq-token-title">Token Usage - RelevanceIQ stage</div>
+        <div class="rq-token-grid">
+            <div class="rq-token-card">
+                <div class="rq-token-label">Input Tokens</div>
+                <div class="rq-token-value">{usage['input_tokens']:,}</div>
+            </div>
+            <div class="rq-token-card">
+                <div class="rq-token-label">Output Tokens</div>
+                <div class="rq-token-value">{usage['output_tokens']:,}</div>
+            </div>
+            <div class="rq-token-card">
+                <div class="rq-token-label">Total Tokens</div>
+                <div class="rq-token-value">{usage['total_tokens']:,}</div>
+            </div>
+        </div>
+        <div class="rq-token-note">
+            Session totals for the RelevanceIQ stage. Includes feature
+            extraction, framework generation and patent screening calls.
+        </div>
+    </div>
+    """)
 
 
 # ============================================================
