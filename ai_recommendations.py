@@ -19,6 +19,7 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.dml import MSO_THEME_COLOR
 from collections import defaultdict
 from typing import Literal
+from token_tracker import record_token_usage
 from pydantic import BaseModel, Field
 from langchain_core.messages import (
     HumanMessage,
@@ -45,8 +46,8 @@ from docx.enum.table import (
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 import textwrap
-# import difflib
 from llm import llm
+
 
 class FeatureRecommendation(BaseModel):
     product_feature: str
@@ -56,6 +57,7 @@ class FeatureRecommendation(BaseModel):
     technical_importance_score: int = Field(default=0, ge=0, le=5)
     evidence_strength_score: int = Field(default=0, ge=0, le=5)
 
+
 class DesignAlternative(BaseModel):
     existing_approach: str
     patent_limitations: str
@@ -63,11 +65,13 @@ class DesignAlternative(BaseModel):
     technical_rationale: str
     supporting_publication_numbers: list[str]
 
+
 class PortfolioInsight(BaseModel):
     title: str
     observation: str
     technical_significance: str
     supporting_publication_numbers: list[str]
+
 
 class StrategicAction(BaseModel):
     action: str
@@ -78,6 +82,7 @@ class StrategicAction(BaseModel):
     supporting_publication_numbers: list[str]
     expected_outcome: str
     suggested_team: str
+
 
 class JurisdictionInsight(BaseModel):
     jurisdiction: str
@@ -90,6 +95,7 @@ class JurisdictionInsight(BaseModel):
     analysis: str
     recommended_action: str
 
+
 class LegalStatusInsight(BaseModel):
     jurisdiction: str
     country_code: str
@@ -101,6 +107,7 @@ class LegalStatusInsight(BaseModel):
     priority_publication_numbers: list[str]
     analysis: str
     recommended_action: str
+
 
 class AIRecommendationsOutput(BaseModel):
     executive_summary: str
@@ -125,6 +132,7 @@ class ClaimChartRow(BaseModel):
     claim_element: str
     correspondence: Literal["Strong", "Partial", "Weak"]
     explanation: str
+
 
 class ClaimChartPatent(BaseModel):
     claim_number: str
@@ -152,6 +160,7 @@ claim_chart_selection_parser = PydanticOutputParser(
 class CanonicalFeatures(BaseModel):
     features: list[str]
 
+
 class FeatureMapping(BaseModel):
     mapping: dict[str, str]
 
@@ -165,6 +174,35 @@ feature_mapping_parser = PydanticOutputParser(
 )
 
 OTHER_FEATURE_LABEL = "Other"
+
+# ============================================================
+# 6.0 LLM RESPONSE PARSING
+# ============================================================
+
+def _strip_code_fences(text):
+    """
+    Remove Markdown code fences and any prose around the outermost JSON
+    object, so parsing does not fail on a response such as
+    ```json {...} ```.
+    """
+    text = str(text or "").strip()
+
+    fenced = re.search(r"```(?:json)?\s*(.*?)```", text, flags=re.S | re.I)
+    if fenced:
+        text = fenced.group(1).strip()
+
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end > start:
+        text = text[start:end + 1]
+
+    return text
+
+
+def _parse_llm_json(parser, content):
+    """Parse an LLM response with a Pydantic output parser, tolerating fences."""
+    return parser.parse(_strip_code_fences(content))
+
 
 # ============================================================
 # 6.2 HELPER FUNCTIONS
@@ -215,6 +253,7 @@ def _get_value(record, key, default=None):
 
     return default
 
+
 # ============================================================
 # 6.1 PRODUCT FEATURE CANONICALIZATION
 # ============================================================
@@ -224,7 +263,6 @@ def canonicalize_product_feature(feature):
     Technology-independent string normalization.
     Used for exact/near-exact text matching, not semantic matching.
     """
-
     text = str(feature or "").strip().lower()
     text = re.sub(r"[^a-z0-9\s-]", " ", text)
     text = re.sub(r"\s+", " ", text)
@@ -235,6 +273,7 @@ def canonicalize_product_feature(feature):
 # Keep compatibility if other parts of the application use this helper.
 def _normalize_feature(feature):
     return canonicalize_product_feature(feature)
+
 
 # ============================================================
 # 6.2 EXTRACT ALL DISTINCT CANONICAL PRODUCT FEATURES
@@ -290,9 +329,9 @@ Before finalizing, compare every pair of extracted features. Ask whether they re
         HumanMessage(content=prompt)
     ])
 
-    parsed = canonical_features_parser.parse(
-        response.content
-    )
+    record_token_usage(response, "RelevanceIQ")
+
+    parsed = _parse_llm_json(canonical_features_parser, response.content)
 
     features = []
     seen = set()
@@ -372,9 +411,9 @@ RULES:
         HumanMessage(content=prompt)
     ])
 
-    raw_mapping = feature_mapping_parser.parse(
-        response.content
-    ).mapping
+    record_token_usage(response, "RelevanceIQ")
+
+    raw_mapping = _parse_llm_json(feature_mapping_parser, response.content).mapping
 
     # Normalize mapping keys to tolerate case and whitespace.
     key_lookup = {
@@ -1074,6 +1113,7 @@ def extract_family_members(value):
 
     return publications
 
+
 def get_jurisdiction_code(publication_number):
     """Extract the two-letter publication authority/jurisdiction code."""
     if publication_number is None:
@@ -1141,6 +1181,7 @@ def normalize_legal_status(value):
 
     return LEGAL_STATUS_UNSPECIFIED
 
+
 def _get_legal_status(patent):
     """Return the first populated legal status field of a patent record."""
     for field in LEGAL_STATUS_FIELDS:
@@ -1165,8 +1206,6 @@ def calculate_jurisdiction_analytics(patent_results):
     still be displayed when Family Members is blank or missing.
 
     H/M+ = higher screening concern; L/NR = lower screening concern.
-
-
     """
     jurisdiction_records = {}
     processed_publications = set()
@@ -1370,7 +1409,8 @@ def calculate_legal_status_analytics(patent_results):
         "legal_status_overall_counts": overall_counts,
         "legal_status_total_countries": len(analytics),
         "legal_status_priority_publications": priority_publications,
-    } 
+    }
+
 
 # ============================================================
 # 6.9 CLAIM CHART
@@ -1396,7 +1436,10 @@ INDEPENDENT_CLAIMS_FIELDS = (
 )
 
 # Claim text sent to the LLM per section and patent (characters).
-CLAIM_TEXT_LIMIT = 30000
+# Text beyond this limit is cut and marked; the claim-splitting step always
+# works on the full text, so a claim the LLM selects is still found.
+CLAIM_TEXT_LIMIT = 60000
+
 
 def _first_claim_field(record, fields):
     """Return the text of the first populated field in `fields`."""
@@ -1448,6 +1491,100 @@ def _get_claims_text(record):
     )
 
 
+# Claim marker such as "3. A method" or "12) The system". The lookbehind
+# stops matches inside numbers, decimals and words, e.g. "1.5 mm".
+_CLAIM_MARKER = re.compile(r"(?<![\w.,])(\d{1,3})\s*[.)]\s+(?=[A-Z\"'(\[])")
+
+
+def _split_claims(text):
+    """
+    Split claim text into {claim_number: claim_text}.
+
+    Works whether claims are on separate lines or run together in one
+    paragraph. A marker is accepted only when its number is the next
+    expected claim number (1, 2, 3, ...), so references such as
+    "according to claim 1. The" inside a claim are not treated as new
+    claims. If the text does not start at 1, the function falls back to the
+    first occurrence of each number.
+    """
+    text = str(text or "").strip()
+    if not text:
+        return {}
+
+    markers = list(_CLAIM_MARKER.finditer(text))
+    if not markers:
+        return {}
+
+    starts = []
+    expected = 1
+    for match in markers:
+        if int(match.group(1)) == expected:
+            starts.append((str(expected), match.start()))
+            expected += 1
+
+    if not starts:
+        seen = set()
+        for match in markers:
+            number = str(int(match.group(1)))
+            if number not in seen:
+                seen.add(number)
+                starts.append((number, match.start()))
+
+    claims = {}
+    for index, (number, start) in enumerate(starts):
+        end = starts[index + 1][1] if index + 1 < len(starts) else len(text)
+        claims[number] = text[start:end].strip()
+
+    return claims
+
+
+def _claims_map(sections):
+    """
+    Build {claim_number: claim_text} from the claim sections of a record.
+    The full claim set is preferred; independent claims fill any gaps.
+    """
+    claims = _split_claims(sections.get("all", ""))
+    for number, text in _split_claims(sections.get("independent", "")).items():
+        claims.setdefault(number, text)
+    return claims
+
+
+def _claim_dependencies(claim_text):
+    """Claim numbers referenced in a claim, e.g. 'of claim 1' or 'claims 1 and 2'."""
+    dependencies = []
+    for group in re.findall(
+        r"\bclaims?\s+((?:\d+\s*(?:,|and|or|-|to)?\s*)+)",
+        claim_text,
+        flags=re.I,
+    ):
+        dependencies += re.findall(r"\d+", group)
+    return dependencies
+
+
+def _claim_chain(claims, number, seen=None):
+    """
+    Return the claim plus every claim it depends on, parents first.
+    Dependencies are read from the claim text, not from the LLM output.
+    """
+    seen = set() if seen is None else seen
+    if number in seen or number not in claims:
+        return []
+
+    seen.add(number)
+    parts = []
+    for dependency in _claim_dependencies(claims[number]):
+        if dependency != number:
+            parts += _claim_chain(claims, dependency, seen)
+
+    return parts + [claims[number]]
+
+
+def _normalize_claim_number(value):
+    """'Claim 5' -> '5'. Returns '' when no number is present."""
+    match = re.search(r"\d+", str(value or ""))
+    return match.group(0) if match else ""
+
+
 def _describe_claim(chart):
     """Readable label such as 'Claim 5 (dependent, on claim 1)'."""
     number = str(chart.get("claim_number") or "").strip()
@@ -1464,13 +1601,10 @@ def _describe_claim(chart):
         detail = "dependent"
         if depends_on:
             detail += f", on claim {depends_on.lower().replace('claim', '').strip()}"
-        return f"{label} ({detail})" 
+        return f"{label} ({detail})"
     if claim_type.startswith("ind"):
         return f"{label} (independent)"
     return label
-
-def _normalize_claim_text(text):
-    return re.sub(r"\s+", " ", str(text or "")).strip().lower()
 
 
 def _extract_claim_by_number(claims_text, claim_number):
@@ -1480,39 +1614,11 @@ def _extract_claim_by_number(claims_text, claim_number):
     The source claim text is preserved. This function does not generate
     or reconstruct claim wording.
     """
-
-    text = str(claims_text or "").strip()
-    number = str(claim_number or "").strip()
-
-    if not text or not number:
+    number = _normalize_claim_number(claim_number)
+    if not number:
         return ""
+    return _split_claims(claims_text).get(number, "")
 
-    number = re.sub(r"^claim\s*", "", number, flags=re.IGNORECASE).strip()
-
-    boundary_pattern = re.compile(
-        r"(?im)^\s*(?:claim\s+)?"
-        + re.escape(number)
-        + r"\s*(?:[.):\-]|(?=\s+[A-Z]))\s*"
-    )
-
-    matches = list(boundary_pattern.finditer(text))
-
-    if not matches:
-        return ""
-
-
-    start_match = matches[0]
-    start = start_match.start()
-
-    next_boundary_pattern = re.compile(
-        r"(?im)^\s*(?:claim\s+)?\d+\s*(?:[.):\-]|(?=\s+[A-Z]))\s*"
-    )
-
-    next_match = next_boundary_pattern.search(text, start_match.end())
-    end = next_match.start() if next_match else len(text)
-    claim = text[start:end].strip()
-
-    return claim
 
 def _find_claim_element_span(full_claim, claim_element):
     """
@@ -1520,7 +1626,6 @@ def _find_claim_element_span(full_claim, claim_element):
     Whitespace differences are tolerated, but the actual wording must
     match. Returns (start, end) in the original claim or None.
     """
-
     full_claim = str(full_claim or "")
     claim_element = str(claim_element or "").strip()
 
@@ -1547,7 +1652,6 @@ def _highlight_claim_html(full_claim, claim_element):
     Return safely escaped HTML showing the complete claim and highlighting
     only the verified relevant limitation.
     """
-
     full_claim = str(full_claim or "")
     claim_element = str(claim_element or "")
 
@@ -1574,12 +1678,12 @@ def _highlight_claim_html(full_claim, claim_element):
 
     return rendered, True
 
+
 def _render_claim_chart_html_table(rows):
     """
     Render the Claim Chart with the complete original claim in the
     Related Claim column and the matched limitation highlighted.
     """
-
     header_html = """
     <thead>
         <tr>
@@ -1697,7 +1801,6 @@ def _add_claim_chart_docx_table(document, rows):
     Create a Word claim-chart table with the full original claim.
     The verified relevant passage is highlighted in yellow.
     """
-
     headers = [
         "Product Feature",
         "Related Claim",
@@ -1778,161 +1881,104 @@ def _add_claim_chart_docx_table(document, rows):
 
     return table
 
-def generate_claim_charts(
-    patent_results,
+
+def _build_claim_chart_for_patent(
+    publication,
+    patent,
+    record,
     analytics,
     product_description,
-    selected_publications=None,
+    canonical_features,
+    canonical_order,
+    canonical_lookup,
+    skipped,
 ):
     """
-    Generate claim charts only for publications selected by the user.
+    Build the claim chart for one publication, or return None.
 
-    Only H and M+ publications are eligible.
-    Only product features with an exact, verifiable supporting passage
-    in the selected original patent claim are included.
-    Unverified rows are discarded completely.
+    Every reason for returning None is appended to `skipped`, so the UI can
+    show why a selected publication produced no chart.
     """
 
-    eligible_patents = [
-        patent
-        for patent in analytics.get("patent_records", [])
-        if patent.get("relevance") in ("H", "M+")
-    ]
+    def skip(reason):
+        print(f"Skipping claim chart for {publication}: {reason}")
+        skipped.append({
+            "publication_number": publication,
+            "reason": reason,
+        })
+        return None
 
-    if not selected_publications:
-        return []
+    if record is None:
+        return skip("The publication record was not found in the approved results.")
 
-    selected_set = {
-        str(number).strip()
-        for number in selected_publications
-    }
+    claim_sections = _get_claim_sections(record)
 
-    selected = [
-        patent
-        for patent in eligible_patents
-        if str(patent.get("publication_number", "")).strip()
-        in selected_set
-    ]
-
-    if not selected:
-        return []
-
-    # --------------------------------------------------
-    # Build publication lookup
-    # --------------------------------------------------
-
-    records = {}
-
-    for record in patent_results or []:
-        publication = str(
-            _get_value(record, "publication_number", "") or ""
-        ).strip()
-
-        if publication and publication not in records:
-            records[publication] = record
-
-    canonical_features = analytics.get("canonical_features", [])
-
-    canonical_order = {
-        canonicalize_product_feature(label): index
-        for index, label in enumerate(canonical_features)
-    }
-
-    canonical_lookup = {
-        canonicalize_product_feature(label): label
-        for label in canonical_features
-    }
-
-    charts = []
-
-    # --------------------------------------------------
-    # Generate claim charts
-    # --------------------------------------------------
-
-    for patent in selected:
-
-        publication = str(
-            patent.get("publication_number", "")
-        ).strip()
-
-        record = records.get(publication)
-
-        claim_sections = _get_claim_sections(record)
-        claims_text = _get_claims_text(record)
-
-        claim_text_supplied = bool(
-            claims_text
-            and (
-                claim_sections.get("all")
-                or claim_sections.get("independent")
-            )
+    if not (claim_sections["all"] or claim_sections["independent"]):
+        return skip(
+            "No claim text was found. Checked columns: "
+            + ", ".join(ALL_CLAIMS_FIELDS + INDEPENDENT_CLAIMS_FIELDS)
+            + "."
         )
 
-        # --------------------------------------------------
-        # Original claim text is mandatory
-        # --------------------------------------------------
+    claims_map = _claims_map(claim_sections)
 
-        if not claim_text_supplied:
+    if not claims_map:
+        return skip("The claim text could not be split into numbered claims.")
 
-            print(
-                f"Skipping claim chart for {publication}: "
-                "Original patent claim text is unavailable."
+    # --------------------------------------------------
+    # Earlier feature-level comparison evidence
+    # Context only - NOT a source of claim wording.
+    # --------------------------------------------------
+
+    evidence = {}
+
+    for feature in analytics.get("feature_analytics", []):
+
+        details = feature.get(
+            "patent_details", {}
+        ).get(publication)
+
+        if details:
+
+            evidence[feature["product_feature"]] = (
+                details.get("product_features", [])
             )
 
-            continue
+    # --------------------------------------------------
+    # Prepare original claim source sent to the LLM
+    # --------------------------------------------------
 
-        # --------------------------------------------------
-        # Earlier feature-level comparison evidence
-        # Context only - NOT a source of claim wording.
-        # --------------------------------------------------
+    parts = []
 
-        evidence = {}
-
-        for feature in analytics.get("feature_analytics", []):
-
-            details = feature.get(
-                "patent_details", {}
-            ).get(publication)
-
-            if details:
-
-                evidence[feature["product_feature"]] = (
-                    details.get("product_features", [])
-                )
-
-        # --------------------------------------------------
-        # Prepare original claim source
-        # --------------------------------------------------
-
-        parts = []
-
-        if claim_sections["all"]:
-            parts.append(
-                "ALL ORIGINAL CLAIMS OF THE PATENT "
-                "(independent and dependent):\n"
-                + claim_sections["all"][:CLAIM_TEXT_LIMIT]
-            )
-
-        if claim_sections["independent"]:
-            parts.append(
-                "INDEPENDENT CLAIMS (supplied separately):\n"
-                + claim_sections["independent"][:CLAIM_TEXT_LIMIT]
-            )
-
-        claim_source = "\n\n".join(parts)
-
-        claim_rule = (
-            "Review every supplied original claim, independent "
-            "and dependent, and select the single claim closest "
-            "to the product description. Report its number "
-            "in claim_number."
+    if claim_sections["all"]:
+        text = claim_sections["all"]
+        if len(text) > CLAIM_TEXT_LIMIT:
+            text = text[:CLAIM_TEXT_LIMIT] + "\n[... claim text truncated ...]"
+        parts.append(
+            "ALL ORIGINAL CLAIMS OF THE PATENT "
+            "(independent and dependent):\n"
+            + text
         )
 
-        # --------------------------------------------------
-        # Prompt
-        # --------------------------------------------------
+    if claim_sections["independent"]:
+        text = claim_sections["independent"]
+        if len(text) > CLAIM_TEXT_LIMIT:
+            text = text[:CLAIM_TEXT_LIMIT] + "\n[... claim text truncated ...]"
+        parts.append(
+            "INDEPENDENT CLAIMS (supplied separately):\n"
+            + text
+        )
 
-        prompt = f"""
+    claim_source = "\n\n".join(parts)
+
+    claim_rule = (
+        "Review every supplied original claim, independent "
+        "and dependent, and select the single claim closest "
+        "to the product description. Report its number "
+        "in claim_number."
+    )
+
+    prompt = f"""
 You are a senior patent analyst preparing a claim chart
 for RelevanceIQ.
 
@@ -2037,180 +2083,264 @@ technical limitations, or supporting passages.
 {claim_chart_parser.get_format_instructions()}
 """
 
-        try:
+    try:
 
-            response = llm.invoke([
-                HumanMessage(content=prompt)
-            ])
+        # Record tokens immediately after the call, before parsing,
+        # so usage is counted even when the response cannot be parsed.
+        response = llm.invoke([
+            HumanMessage(content=prompt)
+        ])
 
-            parsed = claim_chart_parser.parse(
-                response.content
-            )
+        record_token_usage(response, "AI Recommendations")
 
-        except Exception as exc:
+        parsed = _parse_llm_json(claim_chart_parser, response.content)
 
-            print(
-                f"Claim chart generation failed for "
-                f"{publication}: {exc}"
-            )
+    except Exception as exc:
 
-            continue
+        return skip(f"The model call or response parsing failed: {exc}")
 
-        # --------------------------------------------------
-        # Extract complete original selected claim
-        # --------------------------------------------------
+    # --------------------------------------------------
+    # Locate the selected claim in the full claim text
+    # --------------------------------------------------
 
-        original_claim_source = (
-            claim_sections.get("all", "")
-            or claim_sections.get("independent", "")
+    number = _normalize_claim_number(parsed.claim_number)
+
+    if not number:
+        return skip("The model did not identify a claim number.")
+
+    if number not in claims_map:
+        return skip(
+            f"Claim {number} was returned by the model but was not found "
+            "in the supplied claim text."
         )
 
-        full_claim_text = _extract_claim_by_number(
-            original_claim_source,
-            parsed.claim_number
+    # Dependent claims are shown with the claims they depend on.
+    chain = _claim_chain(claims_map, number)
+    full_claim_text = "\n\n".join(chain)
+
+    # --------------------------------------------------
+    # Validate every product feature against the claim
+    # --------------------------------------------------
+
+    rows = []
+
+    for row in parsed.rows:
+
+        key = canonicalize_product_feature(
+            row.product_feature
         )
 
-        # If selected claim cannot be retrieved,
-        # do not generate a chart using LLM-generated text.
-
-        if not full_claim_text:
-
-            print(
-                f"Skipping {publication}: "
-                f"Original claim {parsed.claim_number} "
-                "could not be extracted."
-            )
-
+        # Only accept known canonical product features.
+        if key not in canonical_lookup:
             continue
 
-        # --------------------------------------------------
-        # Validate every product feature against original claim
-        # --------------------------------------------------
+        feature_label = canonical_lookup[key]
 
-        rows = []
+        element = str(
+            row.claim_element or ""
+        ).strip()
 
-        for row in parsed.rows:
+        # No claim element means no supporting evidence.
+        if not element:
+            continue
 
-            key = canonicalize_product_feature(
-                row.product_feature
-            )
-
-            # Only accept known canonical product features.
-            if key not in canonical_lookup:
-                continue
-
-            feature_label = canonical_lookup[key]
-
-            element = str(
-                row.claim_element or ""
-            ).strip()
-
-            # No claim element means no supporting evidence.
-            if not element:
-                continue
-
-            # Verify exact continuous passage against
-            # the selected original claim only.
-            highlight_span = _find_claim_element_span(
-                full_claim_text,
-                element
-            )
-
-            # Reject anything that cannot be verified.
-            if highlight_span is None:
-                print(
-                    f"Excluded feature '{feature_label}' "
-                    f"from {publication}: "
-                    "Claim passage could not be verified."
-                )
-                continue
-
-            # Only accept Strong or Partial correspondence.
-            correspondence = str(
-                row.correspondence or ""
-            ).strip().capitalize()
-
-            if correspondence not in ("Strong", "Partial"):
-                continue
-
-            # Only verified rows reach the final chart.
-            rows.append({
-
-                "product_feature": feature_label,
-
-                # Complete original claim from patent data.
-                "full_claim_text": full_claim_text,
-
-                # Exact original supporting passage.
-                "claim_element": element,
-
-                "correspondence": correspondence,
-
-                "explanation": str(
-                    row.explanation or ""
-                ).strip(),
-
-                # Every row reaching here is verified.
-                "verified": True,
-
-                "_order": canonical_order.get(
-                    key,
-                    len(canonical_order)
-                ),
-            })
-
-        # --------------------------------------------------
-        # Sort rows according to canonical feature order
-        # --------------------------------------------------
-
-        rows.sort(
-            key=lambda item: item["_order"]
+        # Verify exact continuous passage against the claim chain.
+        highlight_span = _find_claim_element_span(
+            full_claim_text,
+            element
         )
 
-        for row in rows:
-            row.pop("_order", None)
-
-        # --------------------------------------------------
-        # Do not produce an empty or unsupported claim chart
-        # --------------------------------------------------
-
-        if not rows:
-
+        if highlight_span is None:
             print(
-                f"No verified product-feature correspondence "
-                f"found for {publication}. "
-                "Skipping claim chart."
+                f"Excluded feature '{feature_label}' "
+                f"from {publication}: "
+                "Claim passage could not be verified."
             )
-
             continue
 
-        # --------------------------------------------------
-        # Final chart
-        # --------------------------------------------------
+        # Only accept Strong or Partial correspondence.
+        correspondence = str(
+            row.correspondence or ""
+        ).strip().capitalize()
 
-        charts.append({
+        if correspondence not in ("Strong", "Partial"):
+            continue
 
-            "publication_number": publication,
+        rows.append({
 
-            "title": patent.get("title", ""),
+            "product_feature": feature_label,
 
-            "relevance": patent["relevance"],
+            # Complete original claim (with its dependency chain).
+            "full_claim_text": full_claim_text,
 
-            "claim_number": (
-                parsed.claim_number or "Not specified"
+            "claim_number": number,
+
+            # Exact original supporting passage.
+            "claim_element": element,
+
+            "correspondence": correspondence,
+
+            "explanation": str(
+                row.explanation or ""
+            ).strip(),
+
+            "verified": True,
+
+            "_order": canonical_order.get(
+                key,
+                len(canonical_order)
             ),
-
-            "claim_type": parsed.claim_type,
-
-            "depends_on": parsed.depends_on,
-
-            "claim_text_supplied": True,
-
-            "rows": rows,
-
-            "note": parsed.note,
-
         })
+
+    rows.sort(
+        key=lambda item: item["_order"]
+    )
+
+    for row in rows:
+        row.pop("_order", None)
+
+    if not rows:
+        return skip(
+            f"No product feature had a verifiable passage in claim {number}."
+        )
+
+    return {
+
+        "publication_number": publication,
+
+        "title": patent.get("title", ""),
+
+        "relevance": patent["relevance"],
+
+        "claim_number": number,
+
+        "claim_type": parsed.claim_type,
+
+        "depends_on": parsed.depends_on,
+
+        "claim_text_supplied": True,
+
+        "rows": rows,
+
+        "note": parsed.note,
+
+    }
+
+
+def generate_claim_charts(
+    patent_results,
+    analytics,
+    product_description,
+    selected_publications=None,
+):
+    """
+    Generate claim charts only for publications selected by the user.
+
+    Only H and M+ publications are eligible.
+    Only product features with an exact, verifiable supporting passage
+    in the selected original patent claim are included.
+    Unverified rows are discarded completely.
+
+    Each selected publication is processed independently. A failure for one
+    publication does not stop the others. Reasons for every publication that
+    produces no chart are stored in analytics["claim_chart_skipped"], and
+    run totals are stored in analytics["claim_chart_run"].
+    """
+    skipped = []
+    charts = []
+
+    analytics["claim_chart_skipped"] = skipped
+
+    if not selected_publications:
+        analytics["claim_chart_run"] = {"selected": 0, "generated": 0}
+        return charts
+
+    selected_set = {
+        str(number).strip()
+        for number in selected_publications
+    }
+
+    eligible_patents = [
+        patent
+        for patent in analytics.get("patent_records", [])
+        if patent.get("relevance") in ("H", "M+")
+    ]
+
+    selected = [
+        patent
+        for patent in eligible_patents
+        if str(patent.get("publication_number", "")).strip()
+        in selected_set
+    ]
+
+    analytics["claim_chart_run"] = {
+        "selected": len(selected),
+        "generated": 0,
+    }
+
+    if not selected:
+        return charts
+
+    # --------------------------------------------------
+    # Build publication lookup
+    # --------------------------------------------------
+
+    records = {}
+
+    for record in patent_results or []:
+        publication = str(
+            _get_value(record, "publication_number", "") or ""
+        ).strip()
+
+        if publication and publication not in records:
+            records[publication] = record
+
+    canonical_features = analytics.get("canonical_features", [])
+
+    canonical_order = {
+        canonicalize_product_feature(label): index
+        for index, label in enumerate(canonical_features)
+    }
+
+    canonical_lookup = {
+        canonicalize_product_feature(label): label
+        for label in canonical_features
+    }
+
+    # --------------------------------------------------
+    # Generate claim charts, isolating each publication
+    # --------------------------------------------------
+
+    for patent in selected:
+
+        publication = str(
+            patent.get("publication_number", "")
+        ).strip()
+
+        try:
+            chart = _build_claim_chart_for_patent(
+                publication=publication,
+                patent=patent,
+                record=records.get(publication),
+                analytics=analytics,
+                product_description=product_description,
+                canonical_features=canonical_features,
+                canonical_order=canonical_order,
+                canonical_lookup=canonical_lookup,
+                skipped=skipped,
+            )
+        except Exception as exc:
+            print(f"Unexpected error for {publication}: {exc}")
+            skipped.append({
+                "publication_number": publication,
+                "reason": f"Unexpected error: {exc}",
+            })
+            continue
+
+        if chart is not None:
+            charts.append(chart)
+
+    analytics["claim_chart_run"]["generated"] = len(charts)
 
     return charts
 
@@ -2456,9 +2586,9 @@ or generic AI recommendations.
   of its own publication number only. Do not extend it to other family members
   or to other countries.
 
-- Status values are GRANTED, PENDING, LAPSED, REVOKED/EXPIRED or NOT SPECIFIED.
-  NOT SPECIFIED means the status was not supplied; it does not mean lapsed or
-  in force.
+- Status values are GRANTED, PENDING, LAPSED, REVOKED/EXPIRED or
+  NOT SPECIFIED. NOT SPECIFIED means the status was not supplied; it does not
+  mean lapsed or in force.
 
 - GRANTED means the publication is recorded as granted; it does not by itself
   establish that the patent is currently in force or enforceable (maintenance
@@ -2535,10 +2665,12 @@ Return valid JSON only and follow this schema exactly:
         HumanMessage(content=recommendation_prompt)
     ])
 
+    record_token_usage(response, "AI Recommendations")
+
     print("AI recommendation duration:", time.time() - start)
 
     try:
-        recommendations = ai_recommendations_parser.parse(response.content)
+        recommendations = _parse_llm_json(ai_recommendations_parser, response.content)
     except Exception as e:
         print("AI RECOMMENDATION PARSING ERROR")
         print(e)
@@ -2576,6 +2708,8 @@ Return valid JSON only and follow this schema exactly:
     # Claim charts are generated only after the user selects patents
     # from the Claim Chart section.
     analytics["claim_charts"] = []
+    analytics["claim_chart_skipped"] = []
+    analytics["claim_chart_run"] = {"selected": 0, "generated": 0}
 
     return analytics, recommendations
 
@@ -2971,15 +3105,7 @@ def generate_ai_recommendations_report(
                 f"Closest claim: {_describe_claim(chart)}"
             )
 
-            if not chart.get("claim_text_supplied"):
-
-                document.add_paragraph(
-                    "Original claim text was not supplied. "
-                    "The available claim parts are based on the "
-                    "earlier claim-comparison evidence."
-                )
-
-            elif chart.get("rows") and not any(
+            if chart.get("rows") and not any(
                 row.get("full_claim_text")
                 for row in chart["rows"]
             ):
@@ -3908,12 +4034,14 @@ def _render_claim_charts(
 
         else:
 
-            with st.spinner(
-                f"Generating claim charts for "
-                f"{len(selected_publications)} selected patent(s)..."
-            ):
+            charts = []
 
-                try:
+            try:
+
+                with st.spinner(
+                    f"Generating claim charts for "
+                    f"{len(selected_publications)} selected patent(s)..."
+                ):
 
                     charts = generate_claim_charts(
                         patent_results=patent_results,
@@ -3922,51 +4050,62 @@ def _render_claim_charts(
                         selected_publications=selected_publications,
                     )
 
-                    analytics["claim_charts"] = charts
+                analytics["claim_charts"] = charts
 
-                    analytics["claim_chart_selected_publications"] = (
-                        selected_publications
+                analytics["claim_chart_selected_publications"] = (
+                    selected_publications
+                )
+
+                # Invalidate the cached Word and PowerPoint files so they
+                # are rebuilt with the newly generated claim charts.
+                if bundle is not None:
+                    bundle["report_bytes"] = None
+                    bundle["claim_chart_pptx_bytes"] = None
+
+                generated = bool(charts)
+
+                if not charts:
+                    st.warning(
+                        "No claim charts could be generated for the "
+                        "selected publications. The reasons are listed below."
                     )
 
-                    # Invalidate BOTH cached Word files so they are rebuilt with the newly generated claim charts.
+            except Exception as exc:
 
-                    current_analysis_mode = st.session_state.get(
-                        "ai_rec_analysis_mode",
-                        AI_REC_MODE_SYSTEM,
-                    )
+                st.error(
+                    f"Claim chart generation failed: {exc}"
+                )
 
-                    bundles = st.session_state.get(
-                        "ai_recommendations_bundles", {}
-                    )
-
-                    bundle = bundles.get(current_analysis_mode)
-
-                    if bundle is not None:
-
-                        bundle["report_bytes"] = None
-                        bundle["claim_chart_pptx_bytes"] = None
-            
-                    generated = bool(charts)
-
-                    if not charts:
-                        st.warning(
-                            "No claim charts could be generated "
-                            "for the selected publications."
-                        )
-
-                except Exception as exc:
-
-                    st.error(
-                        f"Claim chart generation failed: {exc}"
-                    )
-
-    # The sidebar is drawn before this section, so rerun once. That makes the "Download Claim Chart DOCX" button appear straight away.
-    
+    # The sidebar is drawn before this section, so rerun once. That makes
+    # the "Download Claim Chart PPTX" button appear straight away.
     if generated:
         st.rerun()
 
     # ------------------------------------------------
-    # 5. DISPLAY GENERATED CLAIM CHARTS
+    # 5. RUN SUMMARY AND SKIP REASONS
+    # ------------------------------------------------
+
+    run = analytics.get("claim_chart_run", {})
+    skipped = analytics.get("claim_chart_skipped", [])
+
+    if run.get("selected"):
+        st.caption(
+            f"Last run: {run.get('generated', 0)} of "
+            f"{run.get('selected', 0)} selected publication(s) produced a claim chart."
+        )
+
+    if skipped:
+        with st.expander(
+            f"{len(skipped)} selected publication(s) produced no claim chart: reasons"
+        ):
+            for item in skipped:
+                st.write(
+                    f"- **{item.get('publication_number', '')}**: "
+                    f"{item.get('reason', 'No reason recorded.')}"
+                )
+
+    # ------------------------------------------------
+    # 6. DISPLAY GENERATED CLAIM CHARTS
     # ------------------------------------------------
 
     charts = analytics.get("claim_charts", [])
@@ -4948,6 +5087,12 @@ div[data-testid="stAlert"] [data-testid="stMarkdownContainer"] * {
     color:#FFFFFF !important;
 }
 
+/* token usage table cards */
+.ai-token-card {background:#FFFFFF; border:1px solid #E2E5E9;
+    border-radius:10px; padding:12px 16px; margin-bottom:8px;}
+.ai-token-card h4 {margin:0 0 6px 0; color:#10243c; font-size:0.95rem;}
+.ai-token-card .ai-token-total {font-weight:700; color:#F4512A;}
+
 /* keep the top bar clear of the fixed app header */
 div[data-testid="stMainBlockContainer"],
 section.main .block-container {
@@ -5021,88 +5166,6 @@ def _ai_rec_go_to(index):
 def _ai_rec_close():
     st.session_state.show_ai_recommendations = False
 
-# def generate_claim_chart_docx(analytics):
-    # """
-    # # Generate a standalone Word document containing only the
-    # # claim charts selected and generated by the user.
-    # # """
-
-    # document = Document()
-
-    # document.add_heading("RelevanceIQ | Claim Chart", level=0)
-
-    # document.add_paragraph(
-    #     "Technical screening comparison of selected patent claims "
-    #     "against the product features. This document is not a "
-    #     "finding of patent infringement."
-    # )
-
-    # charts = analytics.get("claim_charts", [])
-
-    # if not charts:
-    #     document.add_paragraph(
-    #         "No claim charts have been generated."
-    #     )
-    # else:
-
-    #     for chart in charts:
-
-    #         document.add_heading(
-    #             str(chart.get("publication_number", "")),
-    #             level=1
-    #         )
-
-    #         if chart.get("title"):
-    #             document.add_paragraph(
-    #                 f"Title: {chart['title']}"
-    #             )
-
-    #         document.add_paragraph(
-    #             f"Rating: {chart.get('relevance', '')}"
-    #         )
-
-    #         document.add_paragraph(
-    #             f"Closest claim: {_describe_claim(chart)}"
-    #         )
-
-    #         if not chart.get("claim_text_supplied"):
-    #             document.add_paragraph(
-    #                 "Original claim text was not supplied. "
-    #                 "The available comparison evidence is shown instead."
-    #             )
-
-    #         rows = chart.get("rows", [])
-
-    #         if not rows:
-    #             document.add_paragraph(
-    #                 chart.get("note")
-    #                 or "No corresponding claim limitations were identified."
-    #             )
-    #             continue
-
-    #         _add_claim_chart_docx_table(document, rows)
-
-    #         if any(not row.get("verified") for row in rows):
-
-    #             warning = document.add_paragraph()
-
-    #             warning_run = warning.add_run(
-    #                 "Warning: One or more relevant passages could not "
-    #                 "be verified word-for-word within the selected "
-    #                 "original claim."
-    #             )
-
-    #             warning_run.bold = True
-    #             warning_run.font.color.rgb = RGBColor(192, 57, 43)
-
-    #         document.add_paragraph()
-
-    # output = BytesIO()
-    # document.save(output)
-    # output.seek(0)
-
-    # return output
-
 
 # ============================================================
 # CLAIM CHART POWERPOINT EXPORT
@@ -5160,36 +5223,6 @@ def _ppt_set_cell_fill(cell, fill_color):
 
     cell.fill.solid()
     cell.fill.fore_color.rgb = fill_color
-
-# def _ppt_set_cell_border(cell, color=PPT_LIGHT_GREY, width=0.8):
-#     """Apply subtle borders to table cells."""
-
-#     tc = cell._tc
-#     tcPr = tc.get_or_add_tcPr()
-
-#     for edge in ("a:lnL", "a:lnR", "a:lnT", "a:lnB"):
-
-#         tag = edge
-#         ln = tcPr.find(tag)
-
-#         if ln is None:
-#             ln = OxmlElement(tag)
-#             tcPr.append(ln)
-
-#         ln.set("w", str(int(width * 12700)))
-
-#         solid_fill = OxmlElement("a:solidFill")
-#         srgb = OxmlElement("a:srgbClr")
-#         srgb.set("val", "%02X%02X%02X" % (
-#             color[0], color[1], color[2]
-#         ))
-
-#         solid_fill.append(srgb)
-#         ln.append(solid_fill)
-
-#         dash = OxmlElement("a:prstDash")
-#         dash.set("val", "solid")
-#         ln.append(dash)
 
 
 def _ppt_set_cell_border(
@@ -5794,6 +5827,97 @@ def generate_claim_chart_pptx(analytics):
 
     return output
 
+
+# ============================================================
+# TOKEN USAGE (RelevanceIQ stage + AI Recommendations stage)
+# ============================================================
+
+TOKEN_MODULE_RELEVANCEIQ = "RelevanceIQ"
+TOKEN_MODULE_AI_REC = "AI Recommendations"
+
+
+def _token_int(value):
+    """Convert a stored token value to a non-negative integer."""
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _read_module_token_usage(module):
+    """
+    Read the session-wide counters that token_tracker.record_token_usage
+    maintains for a module. Returns input, output and total tokens.
+    """
+    store = st.session_state.get("token_usage", {}) or {}
+    usage = store.get(module, {}) or {}
+
+    input_tokens = _token_int(usage.get("input_tokens"))
+    output_tokens = _token_int(usage.get("output_tokens"))
+    total_tokens = _token_int(usage.get("total_tokens"))
+
+    if not total_tokens:
+        total_tokens = input_tokens + output_tokens
+
+    return {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "total_tokens": total_tokens,
+    }
+
+
+def _render_token_metrics(usage):
+    """Show input, output and total tokens as three metric cards."""
+    col_input, col_output, col_total = st.columns(3)
+    col_input.metric("Input Tokens", f"{usage['input_tokens']:,}")
+    col_output.metric("Output Tokens", f"{usage['output_tokens']:,}")
+    col_total.metric("Total Tokens", f"{usage['total_tokens']:,}")
+
+
+def render_token_usage_summary():
+    """
+    Show token usage for the RelevanceIQ stage, the AI Recommendations
+    stage, and the combined input and output of both stages.
+
+    The counters are session-wide, as kept by token_tracker, so they
+    include every call made since the session started.
+    """
+    relevance_usage = _read_module_token_usage(TOKEN_MODULE_RELEVANCEIQ)
+    recommendation_usage = _read_module_token_usage(TOKEN_MODULE_AI_REC)
+
+    combined = {
+        "input_tokens": (
+            relevance_usage["input_tokens"]
+            + recommendation_usage["input_tokens"]
+        ),
+        "output_tokens": (
+            relevance_usage["output_tokens"]
+            + recommendation_usage["output_tokens"]
+        ),
+        "total_tokens": (
+            relevance_usage["total_tokens"]
+            + recommendation_usage["total_tokens"]
+        ),
+    }
+
+    st.markdown("### Token Usage")
+
+    st.markdown("#### RelevanceIQ stage")
+    _render_token_metrics(relevance_usage)
+
+    st.markdown("#### AI Recommendations stage")
+    _render_token_metrics(recommendation_usage)
+
+    st.markdown("#### Total across both stages")
+    _render_token_metrics(combined)
+
+    st.caption(
+        "Input and output tokens are added across the RelevanceIQ stage "
+        "and the AI Recommendations stage. The counts are session totals "
+        "and include every LLM call made since the session started."
+    )
+
+
 def render_ai_recommendations_page(
     patent_results=None,
     product_description=None,
@@ -5801,7 +5925,6 @@ def render_ai_recommendations_page(
     """
     Deck-style AI Recommendations page: section navigation on the left,
     one section per 'slide' on the right, with prev/next controls on top.
-
     """
     import hashlib
 
@@ -5850,6 +5973,10 @@ def render_ai_recommendations_page(
         )
         analysis_mode = st.session_state["ai_rec_analysis_mode"]
         st.caption(AI_REC_MODES[analysis_mode])
+
+        # ---------------- TOKEN USAGE (top of page) ----------------
+        with st.expander("Token Usage", expanded=True):
+            render_token_usage_summary()
 
     # Every calculation and recommendation below uses the selected analysis.
     mode_results, skipped_count = _apply_analysis_mode(results, analysis_mode)
@@ -5926,6 +6053,7 @@ def render_ai_recommendations_page(
                     st.error(f"Unable to generate AI Recommendations: {exc}")
                     st.button("← Back to Results", on_click=_ai_rec_close)
                     return
+
         bundle = {
             "analytics": analytics,
             "recommendations": recommendations,
@@ -5940,6 +6068,8 @@ def render_ai_recommendations_page(
     recommendations = bundle["recommendations"]
 
     analytics.setdefault("claim_charts", [])
+    analytics.setdefault("claim_chart_skipped", [])
+    analytics.setdefault("claim_chart_run", {"selected": 0, "generated": 0})
     bundle.setdefault("claim_chart_pptx_bytes", None)
 
     idx = st.session_state.setdefault("ai_rec_idx", 0)
@@ -6012,7 +6142,6 @@ def render_ai_recommendations_page(
                     key="ai_rec_download_docx",
                 )
 
-                bundle.setdefault("claim_chart_pptx_bytes", None)
                 claim_charts = analytics.get("claim_charts", [])
 
                 pptx_data = bundle.get("claim_chart_pptx_bytes")
@@ -6058,7 +6187,7 @@ def render_ai_recommendations_page(
                         "Generate a claim chart in the selected recommendation "
                         "mode to enable this download."
                     )
-        
+
     # ---------------- RIGHT: "slide" ----------------
     with main_col:
         top = st.columns([3, 1, 1.6, 1])
@@ -6085,7 +6214,7 @@ def render_ai_recommendations_page(
             use_container_width=True,
             on_click=_ai_rec_go_to,
             args=(idx + 1,),
-        ) 
+        )
 
         renderers = [
             lambda: _render_executive_summary(
@@ -6094,12 +6223,12 @@ def render_ai_recommendations_page(
             lambda: _render_feature_landscape(analytics),
             lambda: _render_critical_features(recommendations),
             lambda: _render_claim_charts(
-                    analytics,
-                    mode_results,
-                    description,
-                    bundle=bundle,
-                    analysis_mode=analysis_mode,
-                ),
+                analytics,
+                mode_results,
+                description,
+                bundle=bundle,
+                analysis_mode=analysis_mode,
+            ),
             lambda: _render_design_alternatives(recommendations),
             lambda: _render_portfolio_insights(
                 recommendations, analytics

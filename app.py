@@ -11,16 +11,20 @@ import numpy as np
 import matplotlib.pyplot as plt
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from langchain_core.messages import HumanMessage
+
 from node import (
-    llm, 
+    llm,
     feature_parser,
 )
 
 from ai_recommendations import (
-    render_ai_recommendations_page
+    render_ai_recommendations_page,
+    render_token_usage_summary,
 )
 
 from graph import workflow
+from token_tracker import record_token_usage
+
 from database import (
     create_table,
     save_result,
@@ -31,11 +35,13 @@ from database import (
 import templates as ui
 from patent_retrieval import render_patent_retrieval
 
+
 # ============================================================
 # PARALLEL PROCESSING CONFIGURATION
 # ============================================================
 
 MAX_WORKERS = 5
+
 
 # ============================================================
 # PAGE CONFIG
@@ -47,6 +53,87 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+
+
+# ============================================================
+# TOKEN USAGE CONFIGURATION
+# ============================================================
+
+DEFAULT_TOKEN_USAGE = {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "total_tokens": 0
+}
+
+
+def create_default_token_usage():
+    """
+    Return a fresh token usage structure.
+
+    A new dictionary is created each time to prevent
+    accidental sharing of mutable dictionaries.
+    """
+
+    return {
+        "RelevanceIQ": DEFAULT_TOKEN_USAGE.copy(),
+        "AI Recommendations": DEFAULT_TOKEN_USAGE.copy()
+    }
+
+
+def normalize_token_usage(usage):
+    """
+    Normalize token usage values into integer counters.
+    """
+
+    usage = usage or {}
+
+    return {
+        "input_tokens": int(
+            usage.get("input_tokens", 0) or 0
+        ),
+        "output_tokens": int(
+            usage.get("output_tokens", 0) or 0
+        ),
+        "total_tokens": int(
+            usage.get("total_tokens", 0) or 0
+        )
+    }
+
+
+def aggregate_token_usage(module_name, usage):
+    """
+    Aggregate token usage into Streamlit session state.
+
+    This function should only be called from the main
+    Streamlit thread, not from parallel worker threads.
+    """
+
+    if "token_usage" not in st.session_state:
+        st.session_state.token_usage = (
+            create_default_token_usage()
+        )
+
+    if module_name not in st.session_state.token_usage:
+        st.session_state.token_usage[module_name] = (
+            DEFAULT_TOKEN_USAGE.copy()
+        )
+
+    normalized_usage = normalize_token_usage(usage)
+
+    current_usage = st.session_state.token_usage[module_name]
+
+    current_usage["input_tokens"] += (
+        normalized_usage["input_tokens"]
+    )
+
+    current_usage["output_tokens"] += (
+        normalized_usage["output_tokens"]
+    )
+
+    current_usage["total_tokens"] += (
+        normalized_usage["total_tokens"]
+    )
+
 
 # ============================================================
 # SERIALIZATION HELPERS
@@ -105,7 +192,7 @@ def normalize_dataframe_for_state(dataframe):
 
 
 def is_credit_exhaustion_error(error):
-    """Identify API billing/quota exhaustion errors (not ordinary rate limits)."""
+    """Identify API billing/quota exhaustion errors."""
 
     message = str(error).lower()
 
@@ -125,48 +212,34 @@ def is_credit_exhaustion_error(error):
 
     return any(term in message for term in credit_indicators)
 
+
 # ============================================================
 # PROJECT-SPECIFIC FEW-SHOT EXAMPLE VALIDATION
 # ============================================================
 
 def load_project_few_shot_examples(uploaded_file):
-    """
-    Read and validate the optional project-specific few-shot Excel file.
-
-    Returns:
-        JSON string containing the validated examples.
-
-    Returns None when no file is uploaded.
-    """
 
     if uploaded_file is None:
         return None
 
     examples_df = pd.read_excel(uploaded_file)
 
-    # --------------------------------------------------------
-    # NORMALIZE COLUMN NAMES
-    # --------------------------------------------------------
-
     examples_df.columns = [
         str(column).strip()
         for column in examples_df.columns
     ]
 
-    # Support alternate column names.
     column_aliases = {
         "relevance human": "Relevance Rating",
         "relevance rating": "Relevance Rating",
-        # "product description": "Product Description",
         "publication number": "Publication Number",
         "title": "Title",
         "abstract": "Abstract",
         "independent claims": "Independent Claims",
         "independent claim": "Independent Claims",
         "all claims": "All Claims",
-        "family members" : "Family Members" ,
-        "legal status"   : "Legal Status"
-        
+        "family members": "Family Members",
+        "legal status": "Legal Status"
     }
 
     rename_columns = {}
@@ -182,10 +255,6 @@ def load_project_few_shot_examples(uploaded_file):
         columns=rename_columns
     )
 
-    # --------------------------------------------------------
-    # REMOVE COMPLETELY EMPTY ROWS
-    # --------------------------------------------------------
-
     examples_df = examples_df.dropna(how="all")
 
     if examples_df.empty:
@@ -193,21 +262,15 @@ def load_project_few_shot_examples(uploaded_file):
             "The project-specific few-shot Excel file is empty."
         )
 
-    # --------------------------------------------------------
-    # REQUIRED COLUMNS
-    # --------------------------------------------------------
-
     required_columns = [
-        # "Product Description",
         "Publication Number",
         "Title",
-        "Family Members" ,
+        "Family Members",
         "Abstract",
         "Independent Claims",
         "All Claims",
         "Relevance Rating",
         "Legal Status"
-        
     ]
 
     missing_columns = [
@@ -223,10 +286,6 @@ def load_project_few_shot_examples(uploaded_file):
             + ", ".join(missing_columns)
         )
 
-    # --------------------------------------------------------
-    # VALIDATE HUMAN RELEVANCE RATINGS
-    # --------------------------------------------------------
-
     examples_df["Relevance Rating"] = (
         examples_df["Relevance Rating"]
         .fillna("")
@@ -240,7 +299,7 @@ def load_project_few_shot_examples(uploaded_file):
         "M+",
         "L",
         "NR",
-        " "
+        ""
     }
 
     invalid_rows = examples_df[
@@ -262,13 +321,8 @@ def load_project_few_shot_examples(uploaded_file):
             + ". Allowed ratings are H, M+, L and NR."
         )
 
-    # --------------------------------------------------------
-    # NORMALIZE EMPTY CELLS
-    # --------------------------------------------------------
-
     examples_df = examples_df.fillna("")
 
-    # Convert all values to strings for consistent JSON storage.
     for column in required_columns:
 
         examples_df[column] = (
@@ -278,18 +332,12 @@ def load_project_few_shot_examples(uploaded_file):
             .replace("None", "")
         )
 
-    # --------------------------------------------------------
-    # SERIALIZE FOR CHECKPOINT AND LANGGRAPH STATE
-    # --------------------------------------------------------
-
-    examples_json = examples_df[
+    return examples_df[
         required_columns
     ].to_json(
         orient="records",
         force_ascii=True
     )
-
-    return examples_json
 
 
 # ============================================================
@@ -297,23 +345,30 @@ def load_project_few_shot_examples(uploaded_file):
 # ============================================================
 
 def build_checkpoint_payload():
-    """Collect the complete state required to resume the current analysis."""
 
     dataframe = st.session_state.get("df")
 
     return make_serializable({
+
         "df_records": (
             dataframe.to_dict(orient="records")
             if isinstance(dataframe, pd.DataFrame)
             else None
         ),
+
         "df_columns": (
             list(dataframe.columns)
             if isinstance(dataframe, pd.DataFrame)
             else []
         ),
-        "product_description": st.session_state.get("product_description", ""),
-        "relevance_framework": st.session_state.get("relevance_framework", ""),
+
+        "product_description": st.session_state.get(
+            "product_description", ""
+        ),
+
+        "relevance_framework": st.session_state.get(
+            "relevance_framework", ""
+        ),
 
         "project_few_shot_examples": st.session_state.get(
             "project_few_shot_examples"
@@ -322,34 +377,51 @@ def build_checkpoint_payload():
         "primary_product_features": st.session_state.get(
             "primary_product_features", []
         ),
+
         "secondary_product_features": st.session_state.get(
             "secondary_product_features", []
         ),
+
         "product_features_approved": st.session_state.get(
             "product_features_approved", False
         ),
+
         "results_by_index": st.session_state.get(
             "results_by_index", {}
         ),
+
         "portfolio_results_by_index": st.session_state.get(
             "portfolio_results_by_index", {}
         ),
+
         "failed_patents": st.session_state.get(
             "failed_patents", {}
         ),
+
         "current_index": st.session_state.get(
             "current_index", 0
         ),
+
         "analysis_source": st.session_state.get(
             "analysis_source", "independent"
         ),
+
         "portfolio_analytics": st.session_state.get(
             "portfolio_analytics"
         ),
+
         "ai_recommendations": st.session_state.get(
             "ai_recommendations"
         ),
+
         "portfolio_recommendations_report": None,
+
+        # NEW: Persist token usage.
+        "token_usage": st.session_state.get(
+            "token_usage",
+            create_default_token_usage()
+        ),
+
         "total_patents": (
             len(dataframe)
             if isinstance(dataframe, pd.DataFrame)
@@ -359,7 +431,6 @@ def build_checkpoint_payload():
 
 
 def auto_save_analysis_checkpoint(status="in_progress"):
-    """Persist progress after each patent and whenever processing is interrupted."""
 
     session_id = st.session_state.get("session_id")
 
@@ -393,14 +464,12 @@ def auto_save_analysis_checkpoint(status="in_progress"):
 
 
 def restore_latest_analysis_checkpoint():
-    """Restore the latest unfinished analysis once per Streamlit session."""
 
     if st.session_state.get("checkpoint_restore_checked", False):
         return
 
     st.session_state["checkpoint_restore_checked"] = True
 
-    # Do not overwrite an analysis that the user has already started.
     if st.session_state.get("session_id"):
         return
 
@@ -418,9 +487,6 @@ def restore_latest_analysis_checkpoint():
 
     if not saved_record:
         return
-
-    # The database helper returns a row/dict. These checks also tolerate
-    # a tuple/list row if the database implementation returns one.
 
     if isinstance(saved_record, dict):
 
@@ -483,7 +549,6 @@ def restore_latest_analysis_checkpoint():
         "relevance_framework", ""
     )
 
-    # Restore project-specific few-shot examples.
     st.session_state.project_few_shot_examples = checkpoint_data.get(
         "project_few_shot_examples"
     )
@@ -546,6 +611,22 @@ def restore_latest_analysis_checkpoint():
     st.session_state.ai_recommendations = checkpoint_data.get(
         "ai_recommendations"
     )
+
+    # NEW: Restore token usage.
+    saved_token_usage = checkpoint_data.get(
+        "token_usage", {}
+    )
+
+    st.session_state.token_usage = {
+        "RelevanceIQ": {
+            **DEFAULT_TOKEN_USAGE,
+            **saved_token_usage.get("RelevanceIQ", {})
+        },
+        "AI Recommendations": {
+            **DEFAULT_TOKEN_USAGE,
+            **saved_token_usage.get("AI Recommendations", {})
+        }
+    }
 
     st.session_state.portfolio_recommendations_report = None
     st.session_state.checkpoint_available = True
@@ -628,8 +709,10 @@ def process_single_patent(
         "reasoning_framework_only": "",
         "review_type": "",
 
-        # Optional project-specific few-shot examples.
-        "project_few_shot_examples": project_few_shot_examples
+        "project_few_shot_examples": project_few_shot_examples,
+
+        # Token usage is local to this patent workflow.
+        "token_usage": DEFAULT_TOKEN_USAGE.copy()
     }
 
     state = make_serializable(state)
@@ -680,6 +763,38 @@ def render_cards(items):
 
 
 # ============================================================
+# TOKEN USAGE DISPLAY
+# ============================================================
+
+def render_relevanceiq_token_usage():
+    """
+    Show token usage for the RelevanceIQ stage only.
+
+    The counters are session-wide, as kept by token_tracker, so they
+    include every RelevanceIQ LLM call made since the session started,
+    including feature extraction, framework generation and the
+    per-patent screening calls.
+    """
+
+    from ai_recommendations import (
+        _read_module_token_usage,
+        _render_token_metrics,
+        TOKEN_MODULE_RELEVANCEIQ,
+    )
+
+    with st.expander("Token Usage - RelevanceIQ stage", expanded=True):
+
+        _render_token_metrics(
+            _read_module_token_usage(TOKEN_MODULE_RELEVANCEIQ)
+        )
+
+        st.caption(
+            "Session totals for the RelevanceIQ stage. Includes feature "
+            "extraction, framework generation and patent screening calls."
+        )
+
+
+# ============================================================
 # RESULTS REVIEW AND APPROVAL
 # ============================================================
 
@@ -699,10 +814,6 @@ def render_results_review():
             "explanations before approving the final results."
         )
     )
-
-    # --------------------------------------------------------
-    # CHECK APPROVAL STATUS
-    # --------------------------------------------------------
 
     if st.session_state.final_results_approved:
 
@@ -728,9 +839,8 @@ def render_results_review():
             key="download_approved_results"
         )
 
-        # AI Recommendations is available only after the results
-        # have been approved.
         st.divider()
+
         st.button(
             "AI Recommendations",
             type="primary",
@@ -743,17 +853,9 @@ def render_results_review():
 
         return
 
-    # --------------------------------------------------------
-    # INITIAL RESULTS DATAFRAME
-    # --------------------------------------------------------
-
     result_df = pd.DataFrame(
         st.session_state.results
     )
-
-    # --------------------------------------------------------
-    # EDITABLE RESULTS TABLE
-    # --------------------------------------------------------
 
     st.caption(
         "Editable fields include relevance ratings, confidence "
@@ -825,10 +927,6 @@ def render_results_review():
         }
     )
 
-    # --------------------------------------------------------
-    # APPROVAL BUTTON
-    # --------------------------------------------------------
-
     st.divider()
 
     st.warning(
@@ -850,7 +948,6 @@ def render_results_review():
             key="approve_final_results"
         ):
 
-            # Validate relevance ratings.
             allowed_ratings = {"H", "M+", "L", "NR"}
 
             invalid_ratings = edited_df[
@@ -881,7 +978,6 @@ def render_results_review():
 
                 return
 
-            # Validate portfolio/result alignment before modifying session state.
             approved_df = edited_df.copy()
 
             portfolio_results = st.session_state.portfolio_results_by_index
@@ -889,36 +985,54 @@ def render_results_review():
             approved_records = approved_df.to_dict(orient="records")
 
             if len(sorted_indices) != len(approved_records):
+
                 st.error(
                     "The approved results do not match the portfolio results. "
                     "Please verify the analysis results before approving."
                 )
+
                 return
 
-            for index, edited_result in zip(sorted_indices, approved_records):
+            for index, edited_result in zip(
+                sorted_indices,
+                approved_records
+            ):
 
                 portfolio_results[index].update({
+
                     "relevance": edited_result["Relevance"],
                     "confidence": edited_result["Confidence"],
                     "rationale": edited_result["Rationale"],
                     "reasoning": edited_result["Reasoning"],
-                    "relevance_framework_only": edited_result["Relevance_Framework_Only"],
-                    "confidence_framework_only": edited_result["Confidence_Framework_Only"],
-                    "rationale_framework_only": edited_result["Rationale_Framework_Only"],
-                    "reasoning_framework_only": edited_result["Reasoning_Framework_Only"]
+
+                    "relevance_framework_only": edited_result[
+                        "Relevance_Framework_Only"
+                    ],
+
+                    "confidence_framework_only": edited_result[
+                        "Confidence_Framework_Only"
+                    ],
+
+                    "rationale_framework_only": edited_result[
+                        "Rationale_Framework_Only"
+                    ],
+
+                    "reasoning_framework_only": edited_result[
+                        "Reasoning_Framework_Only"
+                    ]
                 })
 
-            # Save only after validation and synchronization succeed.
             st.session_state.final_results = approved_records
             st.session_state.results = approved_records
             st.session_state.final_results_approved = True
 
             st.success("Final results approved successfully.")
+
             st.rerun()
 
 
 # ============================================================
-# AI RECOMMENDATIONS STYLING (legacy inline display helpers)
+# AI RECOMMENDATIONS STYLING
 # ============================================================
 
 render_html("""
@@ -1060,7 +1174,7 @@ render_html("""
 
 
 # ============================================================
-# RECOMMENDATION DISPLAY HELPERS (legacy, currently unused)
+# RECOMMENDATION DISPLAY HELPERS
 # ============================================================
 
 def get_priority_class(priority):
@@ -1197,10 +1311,6 @@ def display_recommendation_content(recommendations):
 
         return
 
-    # --------------------------------------------------------
-    # EXECUTIVE SUMMARY
-    # --------------------------------------------------------
-
     executive_summary = recommendations.get(
         "executive_summary",
         recommendations.get("summary", "")
@@ -1220,10 +1330,6 @@ def display_recommendation_content(recommendations):
         </div>
         """)
 
-    # --------------------------------------------------------
-    # HIGHEST PRIORITY FEATURES
-    # --------------------------------------------------------
-
     priority_features = recommendations.get(
         "highest_priority_features",
         recommendations.get("priority_features", [])
@@ -1242,10 +1348,6 @@ def display_recommendation_content(recommendations):
 
         for item in priority_features:
             display_recommendation_card(item)
-
-    # --------------------------------------------------------
-    # OTHER RECOMMENDATION SECTIONS
-    # --------------------------------------------------------
 
     handled_keys = {
         "executive_summary",
@@ -1319,7 +1421,7 @@ def display_recommendation_content(recommendations):
 
 
 # ============================================================
-# PORTFOLIO ANALYTICS (legacy, currently unused)
+# PORTFOLIO ANALYTICS
 # ============================================================
 
 def display_portfolio_analytics(analytics):
@@ -1337,10 +1439,6 @@ def display_portfolio_analytics(analytics):
     if not isinstance(analytics, dict):
         st.write(analytics)
         return
-
-    # ========================================================
-    # PORTFOLIO METRICS
-    # ========================================================
 
     total_patents = analytics.get(
         "total_patents",
@@ -1363,10 +1461,6 @@ def display_portfolio_analytics(analytics):
     ]
 
     render_cards(metric_items)
-
-    # ========================================================
-    # RATING DISTRIBUTION
-    # ========================================================
 
     render_html("""
     <div class="analytics-heading">
@@ -1402,10 +1496,6 @@ def display_portfolio_analytics(analytics):
             "No rating distribution data is available."
         )
 
-    # ========================================================
-    # FEATURE-WISE PATENT CONCENTRATION
-    # ========================================================
-
     feature_analytics = analytics.get(
         "feature_analytics",
         []
@@ -1440,10 +1530,6 @@ def display_portfolio_analytics(analytics):
     </div>
     """)
 
-    # ========================================================
-    # ENSURE ALL RATING COLUMNS EXIST
-    # ========================================================
-
     rating_columns = ["H", "M+", "L", "NR"]
 
     for column in rating_columns:
@@ -1461,10 +1547,6 @@ def display_portfolio_analytics(analytics):
         .fillna("Unnamed Feature")
         .astype(str)
     )
-
-    # ========================================================
-    # CALCULATE FEATURE-LEVEL TOTALS
-    # ========================================================
 
     feature_df["total_patents"] = (
         feature_df[rating_columns].sum(axis=1)
@@ -1486,10 +1568,6 @@ def display_portfolio_analytics(analytics):
             ) * 100,
             0
         )
-
-    # ========================================================
-    # COMPLETE FEATURE ANALYTICS TABLE
-    # ========================================================
 
     display_columns = [
         "product_feature",
@@ -1528,10 +1606,6 @@ def display_portfolio_analytics(analytics):
             100 + len(display_df) * 42
         )
     )
-
-    # ========================================================
-    # ALL-FEATURE STACKED BAR GRAPH
-    # ========================================================
 
     render_html("""
     <div class="analytics-heading">
@@ -1820,16 +1894,19 @@ if "checkpoint_save_error" not in st.session_state:
 if "checkpoint_restore_error" not in st.session_state:
     st.session_state.checkpoint_restore_error = None
 
-# Edit the Relevance Ratings Results table
 if "final_results_approved" not in st.session_state:
     st.session_state.final_results_approved = False
 
 if "final_results" not in st.session_state:
     st.session_state.final_results = None
 
-# Opens the deck-style AI Recommendations page (after results approval)
 if "show_ai_recommendations" not in st.session_state:
     st.session_state.show_ai_recommendations = False
+
+# Initialize counters once per Streamlit session.
+if "token_usage" not in st.session_state:
+    st.session_state.token_usage = create_default_token_usage()
+
 
 # ============================================================
 # DATABASE
@@ -1837,12 +1914,12 @@ if "show_ai_recommendations" not in st.session_state:
 
 create_table()
 
+
 # ============================================================
 # SIDEBAR
 # ============================================================
 
 def _leave_ai_recommendations():
-    """Any sidebar navigation click returns to the normal pages."""
     st.session_state.show_ai_recommendations = False
 
 
@@ -1910,32 +1987,31 @@ with st.sidebar:
 
         st.rerun()
 
+
 # ============================================================
 # TOOL ROUTING
 # ============================================================
 
-# 1. PATENT RETRIEVAL
 if active_tool == "Patent Retrieval":
 
     render_patent_retrieval()
 
     st.stop()
 
-# 2. RELEVANCEIQ
 elif active_tool == "RelevanceIQ":
 
-    # AI Recommendations page: opened only by the button shown after
-    # the results have been approved.
     if (
         st.session_state.get("show_ai_recommendations")
         and st.session_state.get("final_results_approved")
         and st.session_state.get("final_results")
     ):
-        # Use the full portfolio records (they contain the claim
-        # comparisons); human edits were already synced into them
-        # when the results were approved.
+
         portfolio = st.session_state.portfolio_results_by_index
-        portfolio_results = [portfolio[i] for i in sorted(portfolio)]
+
+        portfolio_results = [
+            portfolio[i]
+            for i in sorted(portfolio)
+        ]
 
         render_ai_recommendations_page(
             patent_results=portfolio_results,
@@ -1943,13 +2019,16 @@ elif active_tool == "RelevanceIQ":
                 "product_description", ""
             ),
         )
+
         st.stop()
+
 
 # ============================================================
 # TOP HEADER
 # ============================================================
 
 render_html(ui.top_header())
+
 
 # ============================================================
 # DATABASE PAGE
@@ -2035,6 +2114,9 @@ if page == "Results":
         )
     )
 
+    # RelevanceIQ token usage at the top of the page.
+    render_relevanceiq_token_usage()
+
     if st.session_state.results:
 
         result_df = pd.DataFrame(
@@ -2048,6 +2130,8 @@ if page == "Results":
             ("L", count_rating(result_df, "Relevance", "L")),
             ("NR", count_rating(result_df, "Relevance", "NR")),
         ])
+
+        st.divider()
 
         render_html(
             ui.section(
@@ -2098,6 +2182,10 @@ render_html(
     )
 )
 
+# RelevanceIQ token usage at the top of the analysis page.
+render_relevanceiq_token_usage()
+
+
 # ============================================================
 # INPUT SECTION
 # ============================================================
@@ -2109,7 +2197,6 @@ render_html(
         "Describe the technical product that you want to analyze."
     )
 )
-
 
 product_description = st.text_area(
     "Product Description",
@@ -2188,7 +2275,7 @@ with col2:
             )
 
 
-# ========================================================
+# ============================================================
 # PROJECT-SPECIFIC FEW-SHOT EXAMPLES
 # ============================================================
 
@@ -2263,6 +2350,8 @@ Product Description:
             ]
         )
 
+        record_token_usage(response, "RelevanceIQ")
+
         result = feature_parser.parse(
             response.content
         )
@@ -2280,10 +2369,6 @@ Product Description:
         )
 
         st.rerun()
-
-    # --------------------------------------------------------
-    # HUMAN REVIEW
-    # --------------------------------------------------------
 
     render_html(
         ui.section(
@@ -2348,6 +2433,7 @@ Product Description:
 
     st.stop()
 
+
 # ============================================================
 # RELEVANCE FRAMEWORK FROM DESCRIPTION
 # ============================================================
@@ -2360,13 +2446,11 @@ render_html(
     )
 )
 
-# Initialize the editable framework
 if "relevance_framework_input" not in st.session_state:
     st.session_state.relevance_framework_input = (
         st.session_state.relevance_framework
     )
 
-# Generate framework button
 generate_framework = st.button(
     "Generate Relevance Framework",
     use_container_width=True,
@@ -2375,6 +2459,7 @@ generate_framework = st.button(
 )
 
 if generate_framework:
+
     with st.spinner("Generating relevance framework....."):
 
         framework_prompt = f"""
@@ -2449,6 +2534,7 @@ M+ - MODERATE-TO-HIGH RELEVANCE
 L - LOW RELEVANCE
 NR - NOT RELEVANT
 """
+
         try:
 
             response = llm.invoke(
@@ -2457,6 +2543,8 @@ NR - NOT RELEVANT
                 ]
             )
 
+            record_token_usage(response, "RelevanceIQ")
+
             generated_framework = response.content.strip()
 
             if not generated_framework:
@@ -2464,7 +2552,6 @@ NR - NOT RELEVANT
                     "The LLM returned an empty framework."
                 )
 
-            # Populate the editable text area.
             st.session_state.relevance_framework_input = (
                 generated_framework
             )
@@ -2475,7 +2562,10 @@ NR - NOT RELEVANT
             )
 
         except Exception as e:
-            st.error(f"Unable to generate relevance framework: {e}")
+
+            st.error(
+                f"Unable to generate relevance framework: {e}"
+            )
 
 relevance_framework = st.text_area(
     "Review and Edit Relevance Framework",
@@ -2487,12 +2577,12 @@ relevance_framework = st.text_area(
     key="relevance_framework_input"
 )
 
-# Keep the edited framework in session state.
 st.session_state.relevance_framework = relevance_framework
 
 st.caption(
     "You can freely modify the AI-generated framework. The edited version will be used for patent analysis."
 )
+
 
 # ============================================================
 # RUN ANALYSIS
@@ -2503,14 +2593,11 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-# run_col1, run_col2, run_col3 = st.columns([1, 2, 1])
-# with run_col2:
-
 run = st.button(
-        "Run Relevance Analysis",
-        use_container_width=True,
-        key="run_analysis_button"
-    )
+    "Run Relevance Analysis",
+    use_container_width=True,
+    key="run_analysis_button"
+)
 
 
 if run:
@@ -2524,10 +2611,12 @@ if run:
         st.stop()
 
     if not relevance_framework.strip():
+
         st.warning(
             "Please generate or enter a relevance framework "
             "before running the patent analysis."
         )
+
         st.stop()
 
     if not product_description.strip():
@@ -2545,6 +2634,9 @@ if run:
     st.session_state.final_results_approved = False
     st.session_state.final_results = None
     st.session_state.show_ai_recommendations = False
+
+    # NEW: Reset both module counters for the new analysis.
+    st.session_state.token_usage = create_default_token_usage()
 
     # --------------------------------------------------------
     # LOAD PROJECT-SPECIFIC FEW-SHOT EXAMPLES
@@ -2619,7 +2711,7 @@ if run:
     required_columns = [
         "Publication Number",
         "Title",
-        "Family Members" , 
+        "Family Members",
         "Abstract",
         "Independent Claims",
         "All Claims",
@@ -2649,8 +2741,6 @@ if run:
 
     st.session_state.product_description = product_description
 
-    # Save the uploaded project-specific examples.
-    # None means generic examples only.
     st.session_state.project_few_shot_examples = (
         project_examples_json
     )
@@ -2658,25 +2748,17 @@ if run:
     st.session_state.results = []
 
     st.session_state.results_by_index = {}
-
     st.session_state.failed_patents = {}
-
     st.session_state.portfolio_results_by_index = {}
-
     st.session_state.portfolio_analytics = None
-
     st.session_state.ai_recommendations = None
-
     st.session_state.portfolio_recommendations_report = None
-
     st.session_state.current_index = 0
 
     st.session_state.primary_product_features = []
-
     st.session_state.secondary_product_features = []
 
     st.session_state.product_features_approved = False
-
     st.session_state.analysis_started = True
 
     st.session_state.analysis_error = False
@@ -2691,13 +2773,12 @@ if run:
 
     st.session_state.session_id = str(uuid.uuid4())
 
-    # Save the uploaded dataset, project examples and input parameters
-    # before any API call.
     auto_save_analysis_checkpoint(
         status="in_progress"
     )
 
     st.rerun()
+
 
 # ============================================================
 # PARALLEL PATENT PROCESSING
@@ -2707,6 +2788,7 @@ if st.session_state.analysis_started:
 
     df = st.session_state.df
     total_patents = len(df)
+
     results_by_index = st.session_state.results_by_index
     failed_patents = st.session_state.failed_patents
 
@@ -2754,17 +2836,14 @@ if st.session_state.analysis_started:
             st.session_state.secondary_product_features
         )
 
-        # Capture the project-specific examples on the main thread before starting parallel workers.
         project_few_shot_examples = st.session_state.get(
             "project_few_shot_examples"
         )
 
-        # Save before launching API requests.
         auto_save_analysis_checkpoint(
             status="in_progress"
         )
 
-        # Submit only one worker-sized batch at a time.
         for batch_start in range(
             0,
             len(pending_indices),
@@ -2815,7 +2894,16 @@ if st.session_state.analysis_started:
 
                         result = future.result()
 
-                        # Save the individual patent record.
+                        # Aggregate usage returned by the patent workflow.
+                        patent_usage = result.get(
+                            "token_usage", {}
+                        )
+
+                        aggregate_token_usage(
+                            "RelevanceIQ",
+                            patent_usage
+                        )
+
                         try:
 
                             save_result(result)
@@ -2839,12 +2927,15 @@ if st.session_state.analysis_started:
                                 ""
                             ),
 
-                            "Legal Status": result.get( "legal_status",  "" ),
+                            "Legal Status": result.get(
+                                "legal_status",
+                                ""
+                            ),
 
                             "Family Members": result.get(
-                                                            "family_members",
-                                                            ""
-                                                        ),
+                                "family_members",
+                                ""
+                            ),
 
                             "Patent Primary Features": result.get(
                                 "primary_patent_features",
@@ -2913,6 +3004,7 @@ if st.session_state.analysis_started:
                     except Exception as error:
 
                         error_text = str(error)
+
                         failed_patents[index] = error_text
 
                         print(
@@ -2926,13 +3018,12 @@ if st.session_state.analysis_started:
                             credit_stop = True
 
                             st.session_state.credit_exhausted = True
-                            # Cancel tasks in this batch that have not started.
+
                             for other_future in future_to_index:
 
                                 if other_future is not future:
                                     other_future.cancel()
 
-                    # Rebuild the user-visible result list and checkpoint.
                     st.session_state.results = [
                         results_by_index[i]
                         for i in sorted(results_by_index)
@@ -2971,7 +3062,6 @@ if st.session_state.analysis_started:
                         )
                     )
 
-            # Do not submit another batch after a quota/billing failure.
             if credit_stop:
                 break
 
@@ -3058,6 +3148,7 @@ if st.session_state.analysis_started:
             f"{st.session_state.checkpoint_save_error}"
         )
 
+
 # ============================================================
 # EDITABLE RESULTS ON ANALYSIS PAGE
 # ============================================================
@@ -3069,6 +3160,7 @@ if (
 ):
 
     render_results_review()
+
 
 # ============================================================
 # RETRY FAILED PATENTS
@@ -3086,7 +3178,6 @@ if (
     ):
 
         st.session_state.analysis_started = True
-
         st.session_state.credit_exhausted = False
 
         auto_save_analysis_checkpoint(
@@ -3094,6 +3185,7 @@ if (
         )
 
         st.rerun()
+
 
 # ============================================================
 # FOOTER

@@ -43,5 +43,6 @@ class RelevanceState(TypedDict) :
     review_type: str
 
     project_few_shot_examples: Optional[str]
+    token_usage: dict
 
 

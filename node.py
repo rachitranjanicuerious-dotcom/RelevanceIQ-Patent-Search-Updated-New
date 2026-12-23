@@ -18,7 +18,35 @@ from typing import Literal
 from state import RelevanceState
 import pandas as pd
 from llm import llm
+from token_tracker import record_token_usage
+from token_tracker import extract_token_usage
 from pathlib import Path
+
+def accumulate_token_usage(state, response):
+    """
+    Accumulate LLM token usage locally in the LangGraph state.
+    This function does not access Streamlit session state.
+    """
+
+    usage = extract_token_usage(response)
+
+    current_usage = state.get(
+        "token_usage",
+        {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
+        }
+    )
+
+    current_usage["input_tokens"] += usage["input_tokens"]
+    current_usage["output_tokens"] += usage["output_tokens"]
+    current_usage["total_tokens"] += usage["total_tokens"]
+
+    state["token_usage"] = current_usage
+
+    return state
+
 
 # Few-shot examples file
 FEW_SHOT_FILE = Path(__file__).parent / "Few_shot_examples.xlsx"
@@ -180,10 +208,13 @@ ALL CLAIMS:
 {state["all_claims"]}
 """
 
-    start = time.time()
+    start = time.time() 
     response = llm.invoke(
         [HumanMessage(content=prompt)]
     )
+
+    accumulate_token_usage(state, response) 
+
     print(
         "Patent feature extraction duration:",
          time.time() - start
@@ -829,6 +860,8 @@ Return ONLY valid JSON.
             prompt_cache_retention="24h",
         )
 
+        accumulate_token_usage(state, framework_response)
+
         print(
             "Framework only duration:",
             time.time() - start
@@ -1110,6 +1143,8 @@ Return ONLY valid JSON.
             prompt_cache_key="relevanceiq-fto-common-v1",
             prompt_cache_retention="24h",
         )
+
+        accumulate_token_usage(state, detailed_response)       
 
         print(
             "Detailed analysis duration:",
