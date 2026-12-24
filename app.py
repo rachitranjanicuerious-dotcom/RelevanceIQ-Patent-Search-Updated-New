@@ -877,17 +877,18 @@ def render_results_review():
 
         final_df = pd.DataFrame(
             st.session_state.final_results
-        )
+        ).set_index("Publication Number")
 
         st.dataframe(
             final_df,
             use_container_width=True,
-            hide_index=True
+            hide_index=False,
+            key="final_results_table",
         )
 
         st.download_button(
             "Download Approved Results",
-            final_df.to_csv(index=False),
+            final_df.reset_index().to_csv(index=False),
             "RELEVANCEICUE_Final_Results.csv",
             "text/csv",
             key="download_approved_results"
@@ -907,25 +908,24 @@ def render_results_review():
 
         return
 
-    result_df = pd.DataFrame(
-        st.session_state.results
-    )
-
     st.caption(
         "Editable fields include relevance ratings, confidence "
         "scores, rationales and reasoning. Patent identification "
         "and extracted patent features are read-only."
     )
 
-    edited_df = st.data_editor(
-        result_df,
+    edit_source_df = pd.DataFrame(
+        st.session_state.results
+    ).set_index("Publication Number")
+
+    edited_table = st.data_editor(
+        edit_source_df,
         use_container_width=True,
-        hide_index=True,
+        hide_index=False,
         num_rows="fixed",
         key="editable_results_table",
 
         disabled=[
-            "Publication Number",
             "Title",
             "Patent Primary Features",
             "Patent Secondary Features"
@@ -980,6 +980,10 @@ def render_results_review():
             )
         }
     )
+
+    # Bring Publication Number back as a normal column so the
+    # approval logic below works unchanged.
+    edited_df = edited_table.reset_index()
 
     st.divider()
 

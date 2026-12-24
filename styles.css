@@ -803,3 +803,56 @@ footer {
     border-radius: 8px !important;
     padding: 15px !important;
 }
+
+/* =====================================================
+   FROZEN-COLUMN RESULTS TABLE
+   Used by render_frozen_table() for approved results
+   ===================================================== */
+
+.table-wrap {
+    overflow-x: auto;
+    max-width: 100%;
+    max-height: 520px;
+    overflow-y: auto;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+}
+
+.results-table {
+    border-collapse: separate;
+    border-spacing: 0;
+    width: max-content;
+    min-width: 100%;
+    font-size: 14px;
+    color: #F2F2F2;
+}
+
+.results-table th,
+.results-table td {
+    padding: 10px 14px;
+    white-space: nowrap;
+    border-bottom: 1px solid #333333;
+    background: #1C1C1C;
+    text-align: left;
+}
+
+.results-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: #2B2723;
+    font-weight: 600;
+}
+
+.results-table .sticky-col {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background: #1C1C1C;
+    box-shadow: 2px 0 4px rgba(0, 0, 0, 0.4);
+}
+
+.results-table thead th.sticky-col {
+    z-index: 4;
+    background: #2B2723;
+}
