@@ -774,13 +774,6 @@ def render_RELEVANCEICUE_token_usage():
     stays readable whatever Streamlit theme is active.
     """
 
-    # from ai_recommendations import (
-    #     _read_module_token_usage,
-    #     TOKEN_MODULE_RELEVANCEICUE,
-    # )
-
-    # usage = _read_module_token_usage(TOKEN_MODULE_RELEVANCEICUE)
-
     usage = normalize_token_usage(
         st.session_state.get("token_usage", {}).get("RELEVANCEICUE")
     )
@@ -989,12 +982,6 @@ def render_results_review():
     )
 
     st.divider()
-
-    # st.warning(
-    #     "Please review all modifications carefully. "
-    #     "Once approved, these results will be treated as "
-    #     "the final patent analysis results."
-    # )
 
     render_html("""
         <div style="
@@ -2524,11 +2511,6 @@ render_html(
     )
 )
 
-if "relevance_framework_input" not in st.session_state:
-    st.session_state.relevance_framework_input = (
-        st.session_state.relevance_framework
-    )
-
 generate_framework = st.button(
     "Generate Relevance Framework",
     use_container_width=True,
@@ -2630,9 +2612,11 @@ NR - NOT RELEVANT
                     "The LLM returned an empty framework."
                 )
 
-            st.session_state.relevance_framework_input = (
-                generated_framework
-            )
+            # Store the generated framework in a key that survives
+            # reruns, then clear the widget so it redraws with the
+            # new value.
+            st.session_state.relevance_framework = generated_framework
+            st.session_state.pop("relevance_framework_input", None)
 
             st.success(
                 "Relevance framework generated successfully. "
@@ -2647,6 +2631,7 @@ NR - NOT RELEVANT
 
 relevance_framework = st.text_area(
     "Review and Edit Relevance Framework",
+    value=st.session_state.relevance_framework,
     height=350,
     placeholder=(
         "Generate a framework or enter your own inclusion and exclusion criteria.."
@@ -2681,10 +2666,6 @@ run = st.button(
 if run:
 
     if analysis_source != "retrieval" and uploaded_file is None:
-
-        # st.warning(
-        #     "Please upload an Excel file containing the patents."
-        # )
 
         render_html("""
                 <div style="
