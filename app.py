@@ -774,12 +774,16 @@ def render_RELEVANCEICUE_token_usage():
     stays readable whatever Streamlit theme is active.
     """
 
-    from ai_recommendations import (
-        _read_module_token_usage,
-        TOKEN_MODULE_RELEVANCEICUE,
-    )
+    # from ai_recommendations import (
+    #     _read_module_token_usage,
+    #     TOKEN_MODULE_RELEVANCEICUE,
+    # )
 
-    usage = _read_module_token_usage(TOKEN_MODULE_RELEVANCEICUE)
+    # usage = _read_module_token_usage(TOKEN_MODULE_RELEVANCEICUE)
+
+    usage = normalize_token_usage(
+        st.session_state.get("token_usage", {}).get("RELEVANCEICUE")
+    )
 
     render_html(f"""
     <style>
