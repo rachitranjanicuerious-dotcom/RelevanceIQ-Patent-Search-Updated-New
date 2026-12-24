@@ -630,7 +630,7 @@ def generate_claim_chart_pptx(analytics):
 
     if not charts:
         slide = prs.slides.add_slide(blank_layout)
-        _chrome(slide, "RelevanceIQ | Claim Chart")
+        _chrome(slide, "RELEVANCEICUE | Claim Chart")
         _add_textbox(
             slide, "No claim charts have been generated.",
             0.53, 1.4, 12.0, 0.5, size=16,

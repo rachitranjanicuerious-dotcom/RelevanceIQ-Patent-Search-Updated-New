@@ -1,5 +1,5 @@
 """
-HTML templates for RelevanceIQ.
+HTML templates for RELEVANCEICUE.
 
 Every function returns an HTML string. Rendering is done in app.py
 through render_html(), so this module contains markup only.
@@ -63,7 +63,7 @@ def login_card():
             padding-left:12px;
             margin-bottom:8px;
         ">
-            RelevanceIQ
+            RELEVANCEICUE
         </div>
 
         <div style="
@@ -117,7 +117,7 @@ def sidebar_tool():
         font-size:15px;
         font-weight:600;
     ">
-        RelevanceIQ
+        RELEVANCEICUE
     </div>
 
     <div style="
@@ -168,7 +168,7 @@ def top_header():
         </div>
 
         <div class="product-name">
-            RelevanceIQ
+            RELEVANCEICUE
         </div>
 
     </div>
@@ -290,7 +290,7 @@ def footer():
     return """
     <div class="footer">
 
-        RelevanceIQ &nbsp; | &nbsp;
+        RELEVANCEICUE &nbsp; | &nbsp;
         iCuerious Patent Intelligence
 
         <br><br>

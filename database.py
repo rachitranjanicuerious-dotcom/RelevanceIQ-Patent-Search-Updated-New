@@ -438,7 +438,7 @@ if __name__ == "__main__":
 
     create_table()
 
-    print("RelevanceIQ database initialized successfully.")
+    print("RELEVANCEICUE database initialized successfully.")
 
     conn = get_connection()
 

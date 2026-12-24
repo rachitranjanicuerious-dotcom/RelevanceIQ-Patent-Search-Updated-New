@@ -48,7 +48,7 @@ MAX_WORKERS = 5
 # ============================================================
 
 st.set_page_config(
-    page_title="RelevanceIQ | iCuerious",
+    page_title="RELEVANCEICUE | iCuerious",
     page_icon="Icon.png",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -75,7 +75,7 @@ def create_default_token_usage():
     """
 
     return {
-        "RelevanceIQ": DEFAULT_TOKEN_USAGE.copy(),
+        "RELEVANCEICUE": DEFAULT_TOKEN_USAGE.copy(),
         "AI Recommendations": DEFAULT_TOKEN_USAGE.copy()
     }
 
@@ -618,9 +618,9 @@ def restore_latest_analysis_checkpoint():
     )
 
     st.session_state.token_usage = {
-        "RelevanceIQ": {
+        "RELEVANCEICUE": {
             **DEFAULT_TOKEN_USAGE,
-            **saved_token_usage.get("RelevanceIQ", {})
+            **saved_token_usage.get("RELEVANCEICUE", {})
         },
         "AI Recommendations": {
             **DEFAULT_TOKEN_USAGE,
@@ -633,7 +633,7 @@ def restore_latest_analysis_checkpoint():
     st.session_state.checkpoint_saved_status = saved_status
 
 
-def prepare_retrieval_for_relevanceiq(retrieved_df):
+def prepare_retrieval_for_RELEVANCEICUE(retrieved_df):
 
     df = retrieved_df.copy()
 
@@ -766,9 +766,9 @@ def render_cards(items):
 # TOKEN USAGE DISPLAY
 # ============================================================
 
-def render_relevanceiq_token_usage():
+def render_RELEVANCEICUE_token_usage():
     """
-    Show token usage for the RelevanceIQ stage only.
+    Show token usage for the RELEVANCEICUE stage only.
 
     Rendered as self-contained HTML with explicit colours, so the text
     stays readable whatever Streamlit theme is active.
@@ -776,10 +776,10 @@ def render_relevanceiq_token_usage():
 
     from ai_recommendations import (
         _read_module_token_usage,
-        TOKEN_MODULE_RELEVANCEIQ,
+        TOKEN_MODULE_RELEVANCEICUE,
     )
 
-    usage = _read_module_token_usage(TOKEN_MODULE_RELEVANCEIQ)
+    usage = _read_module_token_usage(TOKEN_MODULE_RELEVANCEICUE)
 
     render_html(f"""
     <style>
@@ -828,7 +828,7 @@ def render_relevanceiq_token_usage():
     </style>
 
     <div class="rq-token-wrap">
-        <div class="rq-token-title">Token Usage - RelevanceIQ stage</div>
+        <div class="rq-token-title">Token Usage - RELEVANCEICUE stage</div>
         <div class="rq-token-grid">
             <div class="rq-token-card">
                 <div class="rq-token-label">Input Tokens</div>
@@ -844,7 +844,7 @@ def render_relevanceiq_token_usage():
             </div>
         </div>
         <div class="rq-token-note">
-            Session totals for the RelevanceIQ stage. Includes feature
+            Session totals for the RELEVANCEICUE stage. Includes feature
             extraction, framework generation and patent screening calls.
         </div>
     </div>
@@ -891,7 +891,7 @@ def render_results_review():
         st.download_button(
             "Download Approved Results",
             final_df.to_csv(index=False),
-            "RelevanceIQ_Final_Results.csv",
+            "RELEVANCEICUE_Final_Results.csv",
             "text/csv",
             key="download_approved_results"
         )
@@ -986,11 +986,28 @@ def render_results_review():
 
     st.divider()
 
-    st.warning(
-        "Please review all modifications carefully. "
-        "Once approved, these results will be treated as "
-        "the final patent analysis results."
-    )
+    # st.warning(
+    #     "Please review all modifications carefully. "
+    #     "Once approved, these results will be treated as "
+    #     "the final patent analysis results."
+    # )
+
+    render_html("""
+        <div style="
+            background: #FFF8D6;
+            border: 1px solid #E8D27A;
+            border-left: 5px solid #C9A227;
+            border-radius: 10px;
+            padding: 14px 18px;
+            margin: 8px 0 16px 0;
+            color: #3D2E00;
+            font-size: 15px;
+            line-height: 1.6;
+        ">
+            Please review all modifications carefully. Once approved, these
+            results will be treated as the final patent analysis results.
+        </div>
+        """)
 
     approve_col1, approve_col2, approve_col3 = st.columns(
         [1, 2, 1]
@@ -1987,23 +2004,23 @@ with st.sidebar:
     render_html(ui.sidebar_section("Tools"))
 
     if st.session_state.pop(
-        "navigate_to_relevanceiq",
+        "navigate_to_RELEVANCEICUE",
         False
     ):
-        st.session_state["active_tool"] = "RelevanceIQ"
+        st.session_state["active_tool"] = "RELEVANCEICUE"
 
     active_tool = st.radio(
         "Select Tool",
         [
             "Patent Retrieval",
-            "RelevanceIQ"
+            "RELEVANCEICUE"
         ],
         key="active_tool",
         label_visibility="collapsed",
         on_change=_leave_ai_recommendations,
     )
 
-    if active_tool == "RelevanceIQ":
+    if active_tool == "RELEVANCEICUE":
 
         render_html(
             ui.sidebar_section("Application")
@@ -2055,7 +2072,7 @@ if active_tool == "Patent Retrieval":
 
     st.stop()
 
-elif active_tool == "RelevanceIQ":
+elif active_tool == "RELEVANCEICUE":
 
     if (
         st.session_state.get("show_ai_recommendations")
@@ -2095,14 +2112,14 @@ if page == "Database":
 
     render_html(
         ui.hero(
-            "RelevanceIQ",
+            "RELEVANCEICUE",
             "Analysis Database",
             "Review previously generated patent relevance "
             "analyses stored by the application."
         )
     )
 
-    conn = sqlite3.connect("RelevanceIQ.db")
+    conn = sqlite3.connect("RELEVANCEICUE.db")
 
     try:
 
@@ -2142,7 +2159,7 @@ if page == "Database":
         st.download_button(
             "⬇ Download Database",
             database_df.to_csv(index=False),
-            "RelevanceIQ_Database.csv",
+            "RELEVANCEICUE_Database.csv",
             "text/csv",
             key="download_database"
         )
@@ -2164,15 +2181,15 @@ if page == "Results":
 
     render_html(
         ui.hero(
-            "RelevanceIQ",
+            "RELEVANCEICUE",
             "Analysis Results",
             "Patent relevance results generated from the "
             "current analysis session."
         )
     )
 
-    # RelevanceIQ token usage at the top of the page.
-    render_relevanceiq_token_usage()
+    # RELEVANCEICUE token usage at the top of the page.
+    render_RELEVANCEICUE_token_usage()
 
     if st.session_state.results:
 
@@ -2239,8 +2256,8 @@ render_html(
     )
 )
 
-# RelevanceIQ token usage at the top of the analysis page.
-render_relevanceiq_token_usage()
+# RELEVANCEICUE token usage at the top of the analysis page.
+render_RELEVANCEICUE_token_usage()
 
 
 # ============================================================
@@ -2286,7 +2303,7 @@ analysis_source = st.session_state.get(
 
 if analysis_source == "retrieval":
 
-    uploaded_df = prepare_retrieval_for_relevanceiq(
+    uploaded_df = prepare_retrieval_for_RELEVANCEICUE(
         st.session_state["patent_search_candidates"]
     )
 
@@ -2295,7 +2312,7 @@ if analysis_source == "retrieval":
     ]
 
     st.success(
-        f"{len(uploaded_df)} retrieved patents loaded for RelevanceIQ."
+        f"{len(uploaded_df)} retrieved patents loaded for RELEVANCEICUE."
     )
 
 else:
@@ -2316,7 +2333,7 @@ with col1:
 
 with col2:
 
-    template_path = "RelevanceIQ_Input_Data_Schema.xlsx"
+    template_path = "RELEVANCEICUE_Input_Data_Schema.xlsx"
 
     if os.path.exists(template_path):
 
@@ -2325,7 +2342,7 @@ with col2:
             st.download_button(
                 "Download Template",
                 f.read(),
-                "RelevanceIQ_Input_Data_Schema.xlsx",
+                "RELEVANCEICUE_Input_Data_Schema.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 use_container_width=True,
                 key="download_template"
@@ -2368,7 +2385,7 @@ if (
         render_html(
             ui.status_card(
                 "Extracting Product Features",
-                "RelevanceIQ is identifying the primary "
+                "RELEVANCEICUE is identifying the primary "
                 "and secondary technical features of the "
                 "target product for human review."
             )
@@ -2407,7 +2424,7 @@ Product Description:
             ]
         )
 
-        record_token_usage(response, "RelevanceIQ")
+        record_token_usage(response, "RELEVANCEICUE")
 
         result = feature_parser.parse(
             response.content
@@ -2600,7 +2617,7 @@ NR - NOT RELEVANT
                 ]
             )
 
-            record_token_usage(response, "RelevanceIQ")
+            record_token_usage(response, "RELEVANCEICUE")
 
             generated_framework = response.content.strip()
 
@@ -2661,9 +2678,25 @@ if run:
 
     if analysis_source != "retrieval" and uploaded_file is None:
 
-        st.warning(
-            "Please upload an Excel file containing the patents."
-        )
+        # st.warning(
+        #     "Please upload an Excel file containing the patents."
+        # )
+
+        render_html("""
+                <div style="
+                    background: #FFF8D6;
+                    border: 1px solid #E8D27A;
+                    border-left: 5px solid #C9A227;
+                    border-radius: 10px;
+                    padding: 14px 18px;
+                    margin: 8px 0;
+                    color: #3D2E00;
+                    font-size: 15px;
+                    line-height: 1.6;
+                ">
+                    Please upload an Excel file containing the patents.
+                </div>
+                """)
 
         st.stop()
 
@@ -2727,7 +2760,7 @@ if run:
 
     if analysis_source == "retrieval":
 
-        uploaded_df = prepare_retrieval_for_relevanceiq(
+        uploaded_df = prepare_retrieval_for_RELEVANCEICUE(
             st.session_state["patent_search_candidates"]
         )
 
@@ -2957,7 +2990,7 @@ if st.session_state.analysis_started:
                         )
 
                         aggregate_token_usage(
-                            "RelevanceIQ",
+                            "RELEVANCEICUE",
                             patent_usage
                         )
 

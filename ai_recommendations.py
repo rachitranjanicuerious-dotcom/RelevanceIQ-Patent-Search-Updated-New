@@ -1980,7 +1980,7 @@ def _build_claim_chart_for_patent(
 
     prompt = f"""
 You are a senior patent analyst preparing a claim chart
-for RelevanceIQ.
+for RELEVANCEICUE.
 
 PRODUCT DESCRIPTION
 {product_description}
@@ -2447,7 +2447,7 @@ def generate_ai_recommendations(
 
     recommendation_prompt = f"""
 You are a senior patent portfolio analyst preparing technical and strategic
-recommendations for RelevanceIQ. Use only the supplied product description,
+recommendations for RELEVANCEICUE. Use only the supplied product description,
 final human-reviewed patent assessments, claim-related comparison evidence,
 and portfolio analytics.
 
@@ -3001,7 +3001,7 @@ def generate_ai_recommendations_report(
         )
 
     # Cover/title
-    title = document.add_heading("RelevanceIQ", level=0)
+    title = document.add_heading("RELEVANCEICUE", level=0)
     title.alignment = WD_ALIGN_PARAGRAPH.CENTER
     subtitle = document.add_paragraph("AI Recommendations")
     subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -3405,7 +3405,7 @@ def generate_ai_recommendations_report(
     # recommendation subsection.
     document.add_heading("Methodology & Limitations", level=1)
     document.add_paragraph(
-        "This report consolidates final human-reviewed RelevanceIQ patent assessments. "
+        "This report consolidates final human-reviewed RELEVANCEICUE patent assessments. "
         "Overall portfolio counts are based on unique publication numbers. Feature-level "
         "counts may overlap because one patent can be associated with multiple product "
         "features. H and M+ ratings are screening indicators of technical correspondence, "
@@ -3644,7 +3644,7 @@ def _resolve_recommendation_inputs(patent_results=None, product_description=None
                 product_description = candidate
                 break
 
-    # Some RelevanceIQ workflows store the reviewed records by portfolio index.
+    # Some RELEVANCEICUE workflows store the reviewed records by portfolio index.
     if isinstance(patent_results, dict):
         current_index = st.session_state.get("current_index", 0)
         if current_index in patent_results:
@@ -5807,7 +5807,7 @@ def generate_claim_chart_pptx(analytics):
 
         _ppt_add_title(
             slide,
-            "RelevanceIQ - Claim Chart"
+            "RELEVANCEICUE - Claim Chart"
         )
 
         box = slide.shapes.add_textbox(
@@ -5829,10 +5829,10 @@ def generate_claim_chart_pptx(analytics):
 
 
 # ============================================================
-# TOKEN USAGE (RelevanceIQ stage + AI Recommendations stage)
+# TOKEN USAGE (RELEVANCEICUE stage + AI Recommendations stage)
 # ============================================================
 
-TOKEN_MODULE_RELEVANCEIQ = "RelevanceIQ"
+TOKEN_MODULE_RELEVANCEICUE = "RELEVANCEICUE"
 TOKEN_MODULE_AI_REC = "AI Recommendations"
 
 
@@ -5876,13 +5876,13 @@ def _render_token_metrics(usage):
 
 def render_token_usage_summary():
     """
-    Show token usage for the RelevanceIQ stage, the AI Recommendations
+    Show token usage for the RELEVANCEICUE stage, the AI Recommendations
     stage, and the combined input and output of both stages.
 
     The counters are session-wide, as kept by token_tracker, so they
     include every call made since the session started.
     """
-    relevance_usage = _read_module_token_usage(TOKEN_MODULE_RELEVANCEIQ)
+    relevance_usage = _read_module_token_usage(TOKEN_MODULE_RELEVANCEICUE)
     recommendation_usage = _read_module_token_usage(TOKEN_MODULE_AI_REC)
 
     combined = {
@@ -5902,7 +5902,7 @@ def render_token_usage_summary():
 
     st.markdown("### Token Usage")
 
-    st.markdown("#### RelevanceIQ stage")
+    st.markdown("#### RELEVANCEICUE stage")
     _render_token_metrics(relevance_usage)
 
     st.markdown("#### AI Recommendations stage")
@@ -5912,7 +5912,7 @@ def render_token_usage_summary():
     _render_token_metrics(combined)
 
     st.caption(
-        "Input and output tokens are added across the RelevanceIQ stage "
+        "Input and output tokens are added across the RELEVANCEICUE stage "
         "and the AI Recommendations stage. The counts are session totals "
         "and include every LLM call made since the session started."
     )
@@ -6133,7 +6133,7 @@ def render_ai_recommendations_page(
                 st.download_button(
                     "Download DOCX Report",
                     data=bundle["report_bytes"],
-                    file_name="RelevanceIQ_AI_Recommendations.docx",
+                    file_name="RELEVANCEICUE_AI_Recommendations.docx",
                     mime=(
                         "application/vnd.openxmlformats-officedocument."
                         "wordprocessingml.document"
@@ -6171,7 +6171,7 @@ def render_ai_recommendations_page(
                     "Download Claim Chart PPTX",
 
                     data=pptx_data or b"",
-                    file_name=f"RelevanceIQ_Claim_Charts_{mode_suffix}.pptx",
+                    file_name=f"RELEVANCEICUE_Claim_Charts_{mode_suffix}.pptx",
                     mime=(
                         "application/vnd.openxmlformats-officedocument."
                         "presentationml.presentation"

@@ -784,7 +784,7 @@ def render_patent_retrieval() -> None:
             st.download_button(
                 "Download All Retrieved Patents (CSV)",
                 data=csv_data,
-                file_name="RelevanceIQ_Patent_Search_Results.csv",
+                file_name="RELEVANCEICUE_Patent_Search_Results.csv",
                 mime="text/csv",
             )
 
@@ -824,11 +824,11 @@ def render_patent_retrieval() -> None:
         with col2:
             
             if st.button(
-                    "Continue to RelevanceIQ →",
+                    "Continue to RELEVANCEICUE →",
                     type="primary",
                     use_container_width=True
                 ):
                     st.session_state["analysis_source"] = "retrieval"
-                    st.session_state["navigate_to_relevanceiq"] = True
+                    st.session_state["navigate_to_RELEVANCEICUE"] = True
                     st.session_state["page"] = "Analysis"
                     st.rerun()
